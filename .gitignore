@@ -1,0 +1,66 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+ENV/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+logs/
+*.log
+
+# Test cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# The pre-rewrite history, kept locally only. It carries live API credentials
+# in 18 commits, which is why this repo was restarted from a clean root.
+# Read it with:  git --git-dir=.git-old-history log
+.git-old-history/
+
+# Runtime state - trade data and credentials, not source. The recursive form
+# matters: per-bot books live at state/bots/<id>/positions.json, which a
+# single-level state/*.json does not match.
+state/
+
+# Config files with sensitive data.
+# config.yaml holds live API credentials; config.example.yaml is the tracked
+# template. NOTE: adding this here stops FUTURE commits - if the file is
+# already tracked it must also be untracked once:
+#     git rm --cached config_manager/config.yaml
+config_manager/config.yaml
+config/api_credentials.json
+
+# Environment variables
+.env
+
+# OS specific files
+.DS_Store
+Thumbs.db 

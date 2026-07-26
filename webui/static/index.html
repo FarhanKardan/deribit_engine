@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deribit Engine — Control Panel</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app">
+
+    <!-- ── Sidebar ─────────────────────────────────────────── -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark"></div>
+        <div>
+          <div class="brand-name">DERIBIT ENGINE</div>
+          <div class="brand-sub">Control Panel</div>
+        </div>
+      </div>
+
+      <div class="side-head">
+        <span>Bots</span>
+        <button class="btn btn-ghost btn-sm" id="new-bot-btn" title="New bot">+</button>
+      </div>
+      <ul class="bot-list" id="bot-list"></ul>
+
+      <div class="side-foot">
+        <button class="btn btn-ghost btn-block" id="settings-btn">API Credentials</button>
+        <button class="btn btn-danger btn-block" id="stop-all-btn">Stop All Bots</button>
+      </div>
+    </aside>
+
+    <!-- ── Main ────────────────────────────────────────────── -->
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="bot-title">No bot selected</h1>
+          <div class="topbar-meta" id="bot-meta"></div>
+        </div>
+        <div class="topbar-actions" id="bot-actions"></div>
+      </header>
+
+      <nav class="tabs" id="tabs" hidden>
+        <button class="tab is-active" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="positions">Positions</button>
+        <button class="tab" data-tab="logs">Logs</button>
+        <button class="tab" data-tab="config">Configuration</button>
+      </nav>
+
+      <section class="content" id="content">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-mark"></div>
+          <h2>No bot selected</h2>
+          <p>Create a bot to configure a strategy set, risk limits and execution mode.
+             Bots start in paper mode — live trading needs an explicit confirmation.</p>
+          <button class="btn btn-primary" id="empty-new-btn">Create your first bot</button>
+        </div>
+
+        <!-- Overview -->
+        <div class="panel-group" id="tab-overview" hidden>
+          <div class="stat-row" id="stat-row"></div>
+          <div class="split">
+            <div class="card">
+              <div class="card-head"><h3>Engine health</h3><span id="health-pill"></span></div>
+              <div class="card-body" id="health-body"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Recent alerts</h3></div>
+              <div class="card-body no-pad" id="alerts-body"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Closed positions</h3></div>
+            <div class="card-body no-pad table-wrap" id="closes-body"></div>
+          </div>
+        </div>
+
+        <!-- Positions -->
+        <div class="panel-group" id="tab-positions" hidden>
+          <div class="card">
+            <div class="card-head"><h3>Open positions</h3><span class="muted" id="pos-count"></span></div>
+            <div class="card-body no-pad table-wrap" id="positions-body"></div>
+          </div>
+        </div>
+
+        <!-- Logs -->
+        <div class="panel-group" id="tab-logs" hidden>
+          <div class="card card-fill">
+            <div class="card-head">
+              <h3>Live log</h3>
+              <div class="log-controls">
+                <label class="check"><input type="checkbox" id="log-follow" checked /> Follow</label>
+                <select id="log-level-filter" class="input input-sm">
+                  <option value="">All levels</option>
+                  <option value="INFO">Info+</option>
+                  <option value="WARNING">Warning+</option>
+                  <option value="ERROR">Errors</option>
+                </select>
+              </div>
+            </div>
+            <div class="log-view" id="log-view"></div>
+          </div>
+        </div>
+
+        <!-- Config -->
+        <div class="panel-group" id="tab-config" hidden>
+          <form id="config-form" class="config-form"></form>
+          <div class="form-actions">
+            <button class="btn btn-primary" id="save-config-btn">Save configuration</button>
+            <button class="btn btn-danger-ghost" id="delete-bot-btn">Delete bot</button>
+            <span class="muted" id="config-hint"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ── Credentials modal ─────────────────────────────────── -->
+  <div class="modal-backdrop" id="creds-modal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h2>API Credentials</h2>
+        <button class="btn btn-ghost btn-sm" id="creds-close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="notice">
+          Keys are stored on this machine, owner-readable only, and are never
+          sent back to the browser once saved — you will only ever see a masked
+          hint. They are needed only for <strong>LIVE</strong> execution.
+        </div>
+        <div id="creds-list" class="creds-list"></div>
+        <h4>Add or replace a profile</h4>
+        <div class="field"><label>Profile name</label>
+          <input class="input" id="cred-profile" value="default" /></div>
+        <div class="field"><label>API key</label>
+          <input class="input" id="cred-key" autocomplete="off" /></div>
+        <div class="field"><label>API secret</label>
+          <input class="input" id="cred-secret" type="password" autocomplete="off" /></div>
+        <label class="check"><input type="checkbox" id="cred-testnet" checked /> Testnet keys</label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-primary" id="cred-save">Save credentials</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Live confirm modal ────────────────────────────────── -->
+  <div class="modal-backdrop" id="live-modal" hidden>
+    <div class="modal modal-danger">
+      <div class="modal-head"><h2>Start in LIVE mode?</h2></div>
+      <div class="modal-body">
+        <div class="notice notice-danger">
+          This bot will place <strong>real orders with real funds</strong> on Deribit.
+        </div>
+        <div id="live-summary" class="live-summary"></div>
+        <div class="field">
+          <label>Type <code>LIVE</code> to confirm</label>
+          <input class="input" id="live-confirm-input" autocomplete="off" placeholder="LIVE" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="live-cancel">Cancel</button>
+        <button class="btn btn-danger" id="live-go" disabled>Start live trading</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

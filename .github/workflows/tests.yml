@@ -1,0 +1,46 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: pytest tests/engine/ -v --cov=engine --cov=Data_Feeder --cov=webui --cov-report=term-missing
+
+      - name: Compile-check every Python file
+        run: |
+          python -m py_compile $(find engine webui Data_Feeder Execution config_manager logger tests -name "*.py")
+          python -m py_compile run_engine.py run_webui.py
+
+      - name: Assert the test suite makes no real outbound calls
+        # Everything under tests/engine is synthetic. A test that quietly
+        # started calling Deribit would pass locally while making CI flaky
+        # and - far worse - could act on a real account. This greps for
+        # actual call sites rather than the string "deribit.com", which
+        # legitimately appears in URL-construction assertions that never
+        # connect; a guard that cries wolf just gets deleted.
+        run: |
+          if grep -rnE "requests\.(get|post|put|delete)\(" tests/; then
+            echo "::error::A test makes a real outbound HTTP call"
+            exit 1
+          fi

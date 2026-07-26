@@ -1,0 +1,631 @@
+<title>Deribit Engine — System Architecture</title>
+<meta name="description" content="How the realtime feed, strategy scanner, risk gate, execution, and portfolio layers connect." />
+<style>
+  :root {
+    --bg: #f2f4f7;
+    --bg-grid: #e6e9ef;
+    --ink: #1c2430;
+    --ink-soft: #4b5566;
+    --ink-faint: #7c8798;
+    --panel: #ffffff;
+    --panel-border: #d7dce4;
+    --code-bg: #eef1f6;
+
+    --entry-b: #3e5c88;   --entry-f: #e2eaf6;   --entry-t: #24354f;
+    --feed-b:  #1f7a99;   --feed-f:  #dcf1f6;   --feed-t:  #114a5c;
+    --strat-b: #a9760a;   --strat-f: #fbefd3;   --strat-t: #5c3f06;
+    --risk-b:  #b23a48;   --risk-f:  #fbdfe2;   --risk-t:  #6d222b;
+    --exec-b:  #5b4b95;   --exec-f:  #e7e2f5;   --exec-t:  #362d59;
+    --port-b:  #2f7a4f;   --port-f:  #ddf0e4;   --port-t:  #1c4a30;
+    --log-b:   #6b6558;   --log-f:   #efeae0;   --log-t:   #423e34;
+    --orch-b:  #16233d;   --orch-f:  #16233d;   --orch-t:  #f4f7fb;
+
+    --arrow: #56606f;
+    --arrow-dash: #93a0b1;
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #10141c;
+    --bg-grid: #171d28;
+    --ink: #e8ecf3;
+    --ink-soft: #b6c0cf;
+    --ink-faint: #7c8798;
+    --panel: #161c27;
+    --panel-border: #2a3242;
+    --code-bg: #1c2330;
+
+    --entry-b: #7fa2dd;  --entry-f: #1b2b45;  --entry-t: #d7e4fb;
+    --feed-b:  #5fc3e0;  --feed-f:  #113642;  --feed-t:  #cdf0fa;
+    --strat-b: #e0b656;  --strat-f: #3a2e11;  --strat-t: #fbe8bd;
+    --risk-b:  #e88b96;  --risk-f:  #3e1c22;  --risk-t:  #fbd6da;
+    --exec-b:  #b3a1e6;  --exec-f:  #2a2245;  --exec-t:  #e7e0fb;
+    --port-b:  #7fd0a0;  --port-f:  #12331f;  --port-t:  #ccf2dc;
+    --log-b:   #b8b0a0;  --log-f:   #302c22;  --log-t:   #ece7db;
+    --orch-b:  #f4f7fb;  --orch-f:  #f4f7fb;  --orch-t:  #16233d;
+
+    --arrow: #8b96a8;
+    --arrow-dash: #4c5666;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #10141c;
+      --bg-grid: #171d28;
+      --ink: #e8ecf3;
+      --ink-soft: #b6c0cf;
+      --ink-faint: #7c8798;
+      --panel: #161c27;
+      --panel-border: #2a3242;
+      --code-bg: #1c2330;
+
+      --entry-b: #7fa2dd;  --entry-f: #1b2b45;  --entry-t: #d7e4fb;
+      --feed-b:  #5fc3e0;  --feed-f:  #113642;  --feed-t:  #cdf0fa;
+      --strat-b: #e0b656;  --strat-f: #3a2e11;  --strat-t: #fbe8bd;
+      --risk-b:  #e88b96;  --risk-f:  #3e1c22;  --risk-t:  #fbd6da;
+      --exec-b:  #b3a1e6;  --exec-f:  #2a2245;  --exec-t:  #e7e0fb;
+      --port-b:  #7fd0a0;  --port-f:  #12331f;  --port-t:  #ccf2dc;
+      --log-b:   #b8b0a0;  --log-f:   #302c22;  --log-t:   #ece7db;
+      --orch-b:  #f4f7fb;  --orch-f:  #f4f7fb;  --orch-t:  #16233d;
+
+      --arrow: #8b96a8;
+      --arrow-dash: #4c5666;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px) 0 0 / 28px 28px,
+      linear-gradient(var(--bg-grid) 1px, transparent 1px) 0 0 / 28px 28px,
+      var(--bg);
+    color: var(--ink);
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 48px 32px 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  header {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 78ch;
+  }
+
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(28px, 3.4vw, 40px);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    font-weight: 800;
+  }
+
+  header p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
+
+  code, .mono {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+
+  header p code {
+    background: var(--code-bg);
+    border-radius: 4px;
+    padding: 0.1em 0.4em;
+    font-size: 0.92em;
+    color: var(--ink);
+  }
+
+  .diagram-shell {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 18px;
+    overflow-x: auto;
+  }
+
+  .diagram-shell svg {
+    display: block;
+    min-width: 1900px;
+  }
+
+  .node-title {
+    font-weight: 700;
+    font-size: 15px;
+  }
+
+  .node-body {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .group-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+
+  .edge-label {
+    font-size: 11px;
+    font-weight: 600;
+    fill: var(--ink-faint);
+  }
+
+  .pill-title { font-weight: 700; font-size: 13px; }
+
+  footer.legend {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px 20px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 20px 24px;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    flex: none;
+    border-width: 2px;
+    border-style: solid;
+  }
+
+  .line-key {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .line-key svg { flex: none; }
+
+  .safety-note {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-left: 4px solid var(--risk-b);
+    border-radius: 10px;
+    padding: 16px 20px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    max-width: 78ch;
+  }
+
+  .safety-note strong { color: var(--ink); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .diagram-shell { scroll-behavior: smooth; }
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Deribit_engine · system map</div>
+    <h1>How the trading engine is wired together</h1>
+    <p>
+      One cycle, start to finish: <code>run_engine.py</code> builds the engine from CLI
+      flags, the realtime feed turns Deribit's websocket into a normalized option
+      chain snapshot roughly once a second, and <code>TradingEngine.run()</code>
+      drives two things off every snapshot — mark-to-market the open book, then
+      scan all active strategies for new entries that clear the risk gate.
+    </p>
+  </header>
+
+  <div class="diagram-shell" id="diagram-shell">
+    <svg id="diagram" viewBox="0 0 2820 1400" xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, -apple-system, Segoe UI, Roboto, sans-serif">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--arrow)"></path>
+        </marker>
+        <marker id="arrow-dash" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--arrow-dash)"></path>
+        </marker>
+      </defs>
+
+      <!-- ===================== GROUP PANELS ===================== -->
+      <!-- Entry & Config -->
+      <rect x="40" y="60" width="360" height="560" rx="16" fill="none" stroke="var(--entry-b)" stroke-width="1.6" stroke-dasharray="3 5" opacity="0.55"></rect>
+      <text x="60" y="46" class="group-title" fill="var(--entry-b)">ENTRY POINTS &amp; CONFIG</text>
+
+      <!-- Realtime Market Data -->
+      <rect x="440" y="60" width="480" height="770" rx="16" fill="none" stroke="var(--feed-b)" stroke-width="1.6" stroke-dasharray="3 5" opacity="0.55"></rect>
+      <text x="460" y="46" class="group-title" fill="var(--feed-b)">REALTIME MARKET DATA · Data_Feeder/</text>
+
+      <!-- Strategy & Scanning -->
+      <rect x="1240" y="60" width="560" height="380" rx="16" fill="none" stroke="var(--strat-b)" stroke-width="1.6" stroke-dasharray="3 5" opacity="0.55"></rect>
+      <text x="1260" y="46" class="group-title" fill="var(--strat-b)">STRATEGY &amp; SCANNING · engine/strategies, scanner.py</text>
+
+      <!-- Risk Gate -->
+      <rect x="1240" y="470" width="560" height="330" rx="16" fill="none" stroke="var(--risk-b)" stroke-width="1.6" stroke-dasharray="3 5" opacity="0.55"></rect>
+      <text x="1260" y="456" class="group-title" fill="var(--risk-b)">RISK MANAGEMENT · engine/risk/</text>
+
+      <!-- Execution -->
+      <rect x="1900" y="60" width="420" height="640" rx="16" fill="none" stroke="var(--exec-b)" stroke-width="1.6" stroke-dasharray="3 5" opacity="0.55"></rect>
+      <text x="1920" y="46" class="group-title" fill="var(--exec-b)">EXECUTION · execution_gateway.py + Execution/</text>
+
+      <!-- Portfolio -->
+      <rect x="1900" y="740" width="420" height="290" rx="16" fill="none" stroke="var(--port-b)" stroke-width="1.6" stroke-dasharray="3 5" opacity="0.55"></rect>
+      <text x="1920" y="726" class="group-title" fill="var(--port-b)">PORTFOLIO STATE · engine/portfolio.py</text>
+
+      <!-- Monitoring (cross-cutting band) -->
+      <rect x="440" y="1090" width="1880" height="260" rx="16" fill="none" stroke="var(--log-b)" stroke-width="1.6" stroke-dasharray="3 5" opacity="0.55"></rect>
+      <text x="460" y="1076" class="group-title" fill="var(--log-b)">MONITORING · engine/monitoring/ + logger/ (fed by every module above)</text>
+
+      <!-- ===================== EDGES (drawn first, under nodes) ===================== -->
+      <g fill="none" stroke="var(--arrow)" stroke-width="2">
+        <!-- entry -->
+        <path d="M220,230 L220,255" marker-end="url(#arrow)"></path>
+        <path d="M220,325 L220,350" marker-end="url(#arrow)"></path>
+        <path d="M220,440 L220,470" marker-end="url(#arrow)"></path>
+        <!-- entry -> feed (constructs feeder) -->
+        <path d="M370,545 C 420,545 420,545 470,545" marker-end="url(#arrow)" stroke-dasharray="6 5"></path>
+        <!-- deribit -> ws/rest -->
+        <path d="M600,170 C 600,190 570,190 570,210" marker-end="url(#arrow)"></path>
+        <path d="M760,170 C 760,190 790,190 790,210" marker-end="url(#arrow)"></path>
+        <!-- ws/rest -> mapper -->
+        <path d="M570,330 C 570,355 680,355 680,365" marker-end="url(#arrow)"></path>
+        <path d="M790,330 C 790,355 780,355 780,365" marker-end="url(#arrow)"></path>
+        <!-- mapper -> feeder -->
+        <path d="M680,455 L680,475" marker-end="url(#arrow)"></path>
+        <!-- feeder -> snapshot -->
+        <path d="M680,635 L680,655" marker-end="url(#arrow)"></path>
+        <!-- snapshot -> orchestrator -->
+        <path d="M920,685 C 970,685 970,660 1000,660" marker-end="url(#arrow)"></path>
+
+        <!-- orchestrator -> strategy (scan branch) -->
+        <path d="M1090,560 C 1090,480 1150,480 1240,300" marker-end="url(#arrow)"></path>
+        <!-- orchestrator -> portfolio (monitor branch), long elbow -->
+        <path d="M1180,700 C 1400,900 1700,900 1900,890" marker-end="url(#arrow)"></path>
+
+        <!-- registry -> validate -> scanner -->
+        <path d="M1520,225 L1520,255" marker-end="url(#arrow)"></path>
+        <path d="M1520,345 L1520,375" marker-end="url(#arrow)"></path>
+        <!-- scanner -> opplist -->
+        <path d="M1650,435 C 1690,435 1690,435 1710,435" marker-end="url(#arrow)"></path>
+        <!-- opplist -> risk -->
+        <path d="M1800,455 C 1850,455 1520,520 1520,540" marker-end="url(#arrow)"></path>
+        <!-- risk -> gateway -->
+        <path d="M1800,570 C 1860,570 1840,150 1900,150" marker-end="url(#arrow)"></path>
+        <!-- gateway -> executor -> validator -->
+        <path d="M2110,270 L2110,300" marker-end="url(#arrow)"></path>
+        <path d="M2110,400 L2110,430" marker-end="url(#arrow)"></path>
+        <!-- executor <-> validator label handled by text -->
+        <!-- gateway/validator -> portfolio store -->
+        <path d="M2110,530 C 2110,650 2110,700 2110,760" marker-end="url(#arrow)"></path>
+        <!-- store <-> monitor -->
+        <path d="M2110,850 L2110,880" marker-end="url(#arrow)"></path>
+      </g>
+
+      <!-- feedback (dashed) monitor -> orchestrator -->
+      <g fill="none" stroke="var(--arrow-dash)" stroke-width="2" stroke-dasharray="7 6">
+        <path d="M1900,960 C 1500,1030 1300,760 1120,720" marker-end="url(#arrow-dash)"></path>
+      </g>
+
+      <!-- logger cross-cutting (dashed) -->
+      <g fill="none" stroke="var(--arrow-dash)" stroke-width="1.6" stroke-dasharray="4 5">
+        <path d="M680,830 C 660,950 620,1100 620,1164"></path>
+        <path d="M1450,800 C 1300,930 800,1060 676,1180"></path>
+        <path d="M2110,530 C 2050,750 900,1150 678,1200"></path>
+        <path d="M2110,1010 C 2000,1060 900,1180 676,1230"></path>
+      </g>
+      <circle cx="620" cy="1220" r="56" fill="var(--log-f)" stroke="var(--log-b)" stroke-width="2"></circle>
+      <text x="620" y="1207" text-anchor="middle" class="node-title" fill="var(--log-t)">Alerts</text>
+      <text x="620" y="1226" text-anchor="middle" class="node-body" fill="var(--log-t)">severity +</text>
+      <text x="620" y="1241" text-anchor="middle" class="node-body" fill="var(--log-t)">throttled per code</text>
+      <path d="M676,1220 L 780,1220" fill="none" stroke="var(--arrow)" stroke-width="2" marker-end="url(#arrow)"></path>
+
+      <!-- ===================== NODES ===================== -->
+
+      <!-- Entry group -->
+      <g>
+        <rect x="70" y="100" width="300" height="60" rx="10" fill="var(--entry-f)" stroke="var(--entry-b)" stroke-width="1.5"></rect>
+        <text x="90" y="123" class="node-title" fill="var(--entry-t)">run_webui.py — control panel</text>
+        <text x="90" y="142" class="node-body" fill="var(--entry-t)">many bots, per-bot logs, live-start</text>
+        <text x="90" y="156" class="node-body" fill="var(--entry-t)">confirmation, write-only key store</text>
+      </g>
+
+      <g>
+        <rect x="70" y="172" width="300" height="58" rx="10" fill="var(--entry-f)" stroke="var(--entry-b)" stroke-width="1.5"></rect>
+        <text x="90" y="195" class="node-title" fill="var(--entry-t)">run_engine.py — CLI</text>
+        <text x="90" y="214" class="node-body" fill="var(--entry-t)">one engine, flags for every limit</text>
+      </g>
+
+      <g>
+        <rect x="70" y="255" width="300" height="70" rx="10" fill="none" stroke="var(--entry-b)" stroke-width="1.5" stroke-dasharray="5 4"></rect>
+        <text x="90" y="280" class="node-title" fill="var(--entry-t)">config_manager/config.yaml</text>
+        <text x="90" y="300" class="node-body" fill="var(--entry-t)">API key/secret + testnet flag</text>
+        <text x="90" y="315" class="node-body" fill="var(--entry-t)">read only when --live is set</text>
+      </g>
+
+      <g>
+        <rect x="70" y="350" width="300" height="90" rx="10" fill="var(--entry-f)" stroke="var(--entry-b)" stroke-width="1.5"></rect>
+        <text x="90" y="375" class="node-title" fill="var(--entry-t)">EngineConfig · RiskLimits</text>
+        <text x="90" y="392" class="node-body" fill="var(--entry-t)">StrategyConfig</text>
+        <text x="90" y="410" class="node-body" fill="var(--entry-t)">typed config objects built</text>
+        <text x="90" y="424" class="node-body" fill="var(--entry-t)">from parsed CLI args</text>
+      </g>
+
+      <g>
+        <rect x="70" y="470" width="300" height="120" rx="10" fill="var(--entry-f)" stroke="var(--entry-b)" stroke-width="1.5"></rect>
+        <text x="90" y="497" class="node-title" fill="var(--entry-t)">TradingEngine.__init__</text>
+        <text x="90" y="518" class="node-body" fill="var(--entry-t)">wires the realtime feeder,</text>
+        <text x="90" y="533" class="node-body" fill="var(--entry-t)">StrategyRegistry (14), RiskManager,</text>
+        <text x="90" y="548" class="node-body" fill="var(--entry-t)">PositionStore and</text>
+        <text x="90" y="563" class="node-body" fill="var(--entry-t)">ExecutionGateway together</text>
+      </g>
+
+      <!-- Feed group -->
+      <g>
+        <path d="M600,90 L900,90 L920,120 L900,150 L600,150 L580,120 Z" fill="var(--feed-f)" stroke="var(--feed-b)" stroke-width="1.5"></path>
+        <text x="750" y="115" text-anchor="middle" class="node-title" fill="var(--feed-t)">Deribit Exchange</text>
+        <text x="750" y="133" text-anchor="middle" class="node-body" fill="var(--feed-t)">wss:// + REST · external</text>
+      </g>
+
+      <g>
+        <rect x="470" y="210" width="200" height="120" rx="10" fill="var(--feed-f)" stroke="var(--feed-b)" stroke-width="1.5"></rect>
+        <text x="490" y="235" class="node-title" fill="var(--feed-t)">DeribitWebSocketClient</text>
+        <text x="490" y="258" class="node-body" fill="var(--feed-t)">JSON-RPC 2.0 · heartbeat /</text>
+        <text x="490" y="273" class="node-body" fill="var(--feed-t)">test_request handling</text>
+        <text x="490" y="292" class="node-body" fill="var(--feed-t)">exponential-backoff</text>
+        <text x="490" y="307" class="node-body" fill="var(--feed-t)">reconnect + resubscribe</text>
+      </g>
+
+      <g>
+        <rect x="690" y="210" width="200" height="120" rx="10" fill="var(--feed-f)" stroke="var(--feed-b)" stroke-width="1.5"></rect>
+        <text x="710" y="235" class="node-title" fill="var(--feed-t)">DeribitAPIClient</text>
+        <text x="710" y="255" class="node-body" fill="var(--feed-t)">REST</text>
+        <text x="710" y="275" class="node-body" fill="var(--feed-t)">GET public/get_instruments</text>
+        <text x="710" y="292" class="node-body" fill="var(--feed-t)">(active, non-expired only)</text>
+      </g>
+
+      <g>
+        <rect x="470" y="365" width="420" height="90" rx="10" fill="var(--feed-f)" stroke="var(--feed-b)" stroke-width="1.5"></rect>
+        <text x="490" y="390" class="node-title" fill="var(--feed-t)">deribit_chain_mapper.py</text>
+        <text x="490" y="412" class="node-body" fill="var(--feed-t)">raw ticker → InstrumentMeta</text>
+        <text x="490" y="428" class="node-body" fill="var(--feed-t)">+ strike_state[expiry][strike][side]</text>
+        <text x="490" y="444" class="node-body" fill="var(--feed-t)">(pure functions, no I/O)</text>
+      </g>
+
+      <g>
+        <rect x="470" y="475" width="420" height="160" rx="10" fill="var(--feed-f)" stroke="var(--feed-b)" stroke-width="1.5"></rect>
+        <text x="490" y="500" class="node-title" fill="var(--feed-t)">DeribitRealtimeOptionChainFeeder</text>
+        <text x="490" y="522" class="node-body" fill="var(--feed-t)">subscribes ticker.&lt;instrument&gt;.100ms</text>
+        <text x="490" y="537" class="node-body" fill="var(--feed-t)">per active instrument</text>
+        <text x="490" y="556" class="node-body" fill="var(--feed-t)">throttled publish (~1/sec, skips</text>
+        <text x="490" y="571" class="node-body" fill="var(--feed-t)">ticks when nothing changed)</text>
+        <text x="490" y="590" class="node-body" fill="var(--feed-t)">re-fetches instrument list every 5 min,</text>
+        <text x="490" y="605" class="node-body" fill="var(--feed-t)">prunes expired expiries from state</text>
+        <text x="490" y="624" class="node-body" fill="var(--feed-t)">(no stale frozen data long-term)</text>
+      </g>
+
+      <g>
+        <rect x="560" y="655" width="240" height="60" rx="30" fill="var(--feed-b)" stroke="var(--feed-b)" stroke-width="1.5"></rect>
+        <text x="680" y="680" text-anchor="middle" class="pill-title" fill="var(--feed-f)">DeribitOptionChainExtended</text>
+        <text x="680" y="698" text-anchor="middle" class="node-body" fill="var(--feed-f)">live chain snapshot</text>
+      </g>
+
+      <g opacity="0.85">
+        <rect x="470" y="750" width="420" height="80" rx="10" fill="none" stroke="var(--feed-b)" stroke-width="1.5" stroke-dasharray="5 4"></rect>
+        <text x="490" y="775" class="node-title" fill="var(--feed-t)">print_option_chain.py</text>
+        <text x="490" y="795" class="node-body" fill="var(--feed-t)">standalone read-only CLI viewer —</text>
+        <text x="490" y="810" class="node-body" fill="var(--feed-t)">its own feeder instance, not the running engine's</text>
+      </g>
+
+      <!-- Orchestrator diamond -->
+      <path d="M1090,540 L1200,660 L1090,780 L980,660 Z" fill="var(--orch-f)" stroke="var(--orch-b)" stroke-width="1.5"></path>
+      <text x="1090" y="645" text-anchor="middle" class="node-title" fill="var(--orch-t)">TradingEngine</text>
+      <text x="1090" y="663" text-anchor="middle" class="node-title" fill="var(--orch-t)">.run()</text>
+      <text x="1090" y="686" text-anchor="middle" class="node-body" fill="var(--orch-t)">per snapshot</text>
+      <text x="1145" y="580" class="edge-label" fill="var(--strat-b)">2 · scan</text>
+      <text x="1180" y="740" class="edge-label" fill="var(--port-b)">1 · monitor</text>
+
+      <!-- Strategy group -->
+      <g>
+        <rect x="1270" y="90" width="500" height="120" rx="10" fill="var(--strat-f)" stroke="var(--strat-b)" stroke-width="1.5"></rect>
+        <text x="1290" y="113" class="node-title" fill="var(--strat-t)">StrategyRegistry — 14 strategies</text>
+        <text x="1290" y="135" class="node-body mono" fill="var(--strat-t)">short_put · short_call · long_call · long_put</text>
+        <text x="1290" y="152" class="node-body mono" fill="var(--strat-t)">bull_call_spread · bear_put_spread · bull_put_spread</text>
+        <text x="1290" y="169" class="node-body mono" fill="var(--strat-t)">bear_call_spread · straddle · short_straddle</text>
+        <text x="1290" y="186" class="node-body mono" fill="var(--strat-t)">strangle · short_strangle · iron_condor · iron_butterfly</text>
+      </g>
+
+      <g>
+        <rect x="1270" y="255" width="500" height="90" rx="10" fill="var(--strat-f)" stroke="var(--strat-b)" stroke-width="1.5"></rect>
+        <text x="1290" y="280" class="node-title" fill="var(--strat-t)">strategy_base.mk_option_leg()  +  payoff.py / margin.py</text>
+        <text x="1290" y="300" class="node-body" fill="var(--strat-t)">rejects: no contract · crossed/locked book · spread too wide</text>
+        <text x="1290" y="316" class="node-body" fill="var(--strat-t)">no liquidity · below min volume — then prices the survivors</text>
+        <text x="1290" y="332" class="node-body" fill="var(--strat-t)">exactly, per Deribit's coin-settled max(S−K,0)/S payoff</text>
+      </g>
+
+      <g>
+        <rect x="1270" y="375" width="380" height="60" rx="10" fill="var(--strat-f)" stroke="var(--strat-b)" stroke-width="1.5"></rect>
+        <text x="1290" y="398" class="node-title" fill="var(--strat-t)">scanner.scan_chain()</text>
+        <text x="1290" y="418" class="node-body" fill="var(--strat-t)">classify moneyness → filter → sort → top N</text>
+      </g>
+
+      <g>
+        <rect x="1710" y="405" width="90" height="60" rx="30" fill="var(--strat-b)"></rect>
+        <text x="1755" y="431" text-anchor="middle" class="node-body" fill="var(--strat-f)" font-weight="700">Opportunity</text>
+        <text x="1755" y="448" text-anchor="middle" class="node-body" fill="var(--strat-f)">list</text>
+      </g>
+
+      <!-- Risk group -->
+      <g>
+        <rect x="1270" y="500" width="500" height="120" rx="10" fill="var(--risk-f)" stroke="var(--risk-b)" stroke-width="1.5"></rect>
+        <text x="1290" y="524" class="node-title" fill="var(--risk-t)">RiskManager.assess(opportunity, portfolio)</text>
+        <text x="1290" y="546" class="node-body" fill="var(--risk-t)">halted? · daily loss · position count · duplicate contracts</text>
+        <text x="1290" y="562" class="node-body" fill="var(--risk-t)">DTE bounds · per-expiry concentration · risk/reward</text>
+        <text x="1290" y="584" class="node-body" fill="var(--risk-t)" font-weight="700">rejected candidates are logged and dropped;</text>
+        <text x="1290" y="600" class="node-body" fill="var(--risk-t)" font-weight="700">approved ones carry an approved SIZE</text>
+      </g>
+
+      <g>
+        <rect x="1270" y="635" width="240" height="70" rx="10" fill="var(--risk-f)" stroke="var(--risk-b)" stroke-width="1.5"></rect>
+        <text x="1290" y="658" class="node-title" fill="var(--risk-t)">sizing.py</text>
+        <text x="1290" y="678" class="node-body" fill="var(--risk-t)">margin budget ÷ margin/contract,</text>
+        <text x="1290" y="694" class="node-body" fill="var(--risk-t)">then capped by quoted liquidity</text>
+      </g>
+
+      <g>
+        <rect x="1530" y="635" width="240" height="70" rx="10" fill="var(--risk-f)" stroke="var(--risk-b)" stroke-width="1.5"></rect>
+        <text x="1550" y="658" class="node-title" fill="var(--risk-t)">greeks.py</text>
+        <text x="1550" y="678" class="node-body" fill="var(--risk-t)">live net delta/vega/gamma/theta</text>
+        <text x="1550" y="694" class="node-body" fill="var(--risk-t)">across the whole book</text>
+      </g>
+
+      <g>
+        <rect x="1270" y="720" width="500" height="65" rx="10" fill="var(--risk-f)" stroke="var(--risk-b)" stroke-width="1.5"></rect>
+        <text x="1290" y="743" class="node-title" fill="var(--risk-t)">state.py — persistent kill switch</text>
+        <text x="1290" y="763" class="node-body" fill="var(--risk-t)">daily P&amp;L · equity peak · drawdown halt that survives restarts</text>
+        <text x="1290" y="778" class="node-body" fill="var(--risk-t)">(cleared only by an operator: --reset-risk-halt)</text>
+      </g>
+
+      <!-- Execution group -->
+      <g>
+        <rect x="1930" y="100" width="360" height="150" rx="10" fill="var(--exec-f)" stroke="var(--exec-b)" stroke-width="1.5"></rect>
+        <text x="1950" y="124" class="node-title" fill="var(--exec-t)">ExecutionGateway</text>
+        <text x="1950" y="147" class="node-body" fill="var(--exec-t)">PAPER (default): simulated fill at the</text>
+        <text x="1950" y="162" class="node-body" fill="var(--exec-t)">quoted price — no order reaches Deribit</text>
+        <text x="1950" y="182" class="node-body" fill="var(--exec-t)">LIVE: requires --live AND confirm_live=True,</text>
+        <text x="1950" y="197" class="node-body" fill="var(--exec-t)">checked independently of the CLI flag</text>
+        <text x="1950" y="217" class="node-body" fill="var(--exec-t)">multi-leg: sequential fills; a failure mid-combo</text>
+        <text x="1950" y="232" class="node-body" fill="var(--exec-t)">unwinds every leg already filled</text>
+      </g>
+
+      <g>
+        <rect x="1930" y="300" width="360" height="100" rx="10" fill="var(--exec-f)" stroke="var(--exec-b)" stroke-width="1.5"></rect>
+        <text x="1950" y="325" class="node-title" fill="var(--exec-t)">Execution/deribit_executor.py</text>
+        <text x="1950" y="347" class="node-body" fill="var(--exec-t)">OptionsExecutionModule</text>
+        <text x="1950" y="363" class="node-body" fill="var(--exec-t)">REST auth (client_credentials)</text>
+        <text x="1950" y="379" class="node-body" fill="var(--exec-t)">buy_option() / sell_option()</text>
+      </g>
+
+      <g>
+        <rect x="1930" y="430" width="360" height="100" rx="10" fill="var(--exec-f)" stroke="var(--exec-b)" stroke-width="1.5"></rect>
+        <text x="1950" y="455" class="node-title" fill="var(--exec-t)">Execution/order_validator.py</text>
+        <text x="1950" y="477" class="node-body" fill="var(--exec-t)">instrument availability check</text>
+        <text x="1950" y="493" class="node-body" fill="var(--exec-t)">min / max order-size validation</text>
+        <text x="1950" y="509" class="node-body" fill="var(--exec-t)">(currency inferred from instrument name)</text>
+      </g>
+
+      <!-- Portfolio group -->
+      <g>
+        <path d="M1930,770 a170,14 0 0 1 340,0 v50 a170,14 0 0 1 -340,0 z" fill="var(--port-f)" stroke="var(--port-b)" stroke-width="1.5"></path>
+        <ellipse cx="2100" cy="770" rx="170" ry="14" fill="var(--port-f)" stroke="var(--port-b)" stroke-width="1.5"></ellipse>
+        <text x="2100" y="800" text-anchor="middle" class="node-title" fill="var(--port-t)">PositionStore</text>
+        <text x="2100" y="818" text-anchor="middle" class="node-body" fill="var(--port-t)">state/positions.json · atomic write</text>
+      </g>
+
+      <g>
+        <rect x="1930" y="880" width="360" height="130" rx="10" fill="var(--port-f)" stroke="var(--port-b)" stroke-width="1.5"></rect>
+        <text x="1950" y="905" class="node-title" fill="var(--port-t)">mark_to_market() + exits</text>
+        <text x="1950" y="927" class="node-body" fill="var(--port-t)">SELL leg closes at current ask,</text>
+        <text x="1950" y="942" class="node-body" fill="var(--port-t)">BUY leg closes at current bid</text>
+        <text x="1950" y="962" class="node-body" fill="var(--port-t)">closes on take-profit / stop-loss threshold</text>
+        <text x="1950" y="978" class="node-body" fill="var(--port-t)">reconciles positions whose expiry has</text>
+        <text x="1950" y="993" class="node-body" fill="var(--port-t)">passed (EXPIRED_UNRECONCILED)</text>
+      </g>
+
+      <!-- Logging group nodes -->
+      <g>
+        <path d="M790,1130 a90,10 0 0 1 180,0 v70 a90,10 0 0 1 -180,0 z" fill="var(--log-f)" stroke="var(--log-b)" stroke-width="1.5"></path>
+        <ellipse cx="880" cy="1130" rx="90" ry="10" fill="var(--log-f)" stroke="var(--log-b)" stroke-width="1.5"></ellipse>
+        <text x="880" y="1170" text-anchor="middle" class="node-title" fill="var(--log-t)">logs/*.log</text>
+        <text x="880" y="1188" text-anchor="middle" class="node-body" fill="var(--log-t)">per-module, per-day files</text>
+      </g>
+
+      <g>
+        <rect x="1030" y="1120" width="290" height="100" rx="10" fill="var(--log-f)" stroke="var(--log-b)" stroke-width="1.5"></rect>
+        <text x="1050" y="1145" class="node-title" fill="var(--log-t)">health.py — HealthMonitor</text>
+        <text x="1050" y="1167" class="node-body" fill="var(--log-t)">feed staleness on a monotonic clock,</text>
+        <text x="1050" y="1183" class="node-body" fill="var(--log-t)">cycle latency, error streaks</text>
+        <text x="1050" y="1204" class="node-body" fill="var(--log-t)">alerts on TRANSITIONS, not every cycle</text>
+      </g>
+
+      <g>
+        <rect x="1360" y="1120" width="290" height="100" rx="10" fill="var(--log-f)" stroke="var(--log-b)" stroke-width="1.5"></rect>
+        <text x="1380" y="1145" class="node-title" fill="var(--log-t)">metrics.py — PortfolioSnapshot</text>
+        <text x="1380" y="1167" class="node-body" fill="var(--log-t)">realized/unrealized P&amp;L, equity, drawdown,</text>
+        <text x="1380" y="1183" class="node-body" fill="var(--log-t)">greeks, per-strategy, per-expiry, win rate</text>
+        <text x="1380" y="1204" class="node-body" fill="var(--log-t)">one status line every --status-interval</text>
+      </g>
+
+      <g>
+        <rect x="1690" y="1120" width="290" height="100" rx="10" fill="none" stroke="var(--log-b)" stroke-width="1.5" stroke-dasharray="5 4"></rect>
+        <text x="1710" y="1145" class="node-title" fill="var(--log-t)">pluggable alert sinks</text>
+        <text x="1710" y="1167" class="node-body" fill="var(--log-t)">LogSink (default) · CollectingSink</text>
+        <text x="1710" y="1183" class="node-body" fill="var(--log-t)">CallableSink → webhook / notifier</text>
+        <text x="1710" y="1204" class="node-body" fill="var(--log-t)">a failing sink never breaks the engine</text>
+      </g>
+
+      <path d="M676,1150 C 740,1140 750,1135 790,1135" fill="none" stroke="var(--arrow)" stroke-width="2" marker-end="url(#arrow)"></path>
+      <path d="M1650,1170 L1690,1170" fill="none" stroke="var(--arrow)" stroke-width="2" marker-end="url(#arrow)"></path>
+
+      <text x="1380" y="1290" text-anchor="middle" class="node-body" fill="var(--ink-faint)">dashed lines: every module above reports through this layer — health, alerts and metrics all read the same per-cycle portfolio view the risk gate uses</text>
+    </svg>
+  </div>
+
+  <div class="safety-note">
+    <span aria-hidden="true">🔒</span>
+    <div>
+      <strong>Paper mode is the only reachable default.</strong> Real market data drives
+      every strategy scan, but <code>ExecutionGateway</code> only simulates fills unless
+      the operator passes both <code>--live</code> and <code>--confirm-live</code> — and
+      the gateway checks <code>confirm_live=True</code> itself, independent of the CLI, so
+      one flag alone can never place a real order.
+    </div>
+  </div>
+
+  <footer class="legend">
+    <div class="legend-item"><span class="swatch" style="background:var(--entry-f); border-color:var(--entry-b);"></span>Entry &amp; config</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--feed-f); border-color:var(--feed-b);"></span>Realtime market data</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--strat-f); border-color:var(--strat-b);"></span>Strategy &amp; scanning</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--risk-f); border-color:var(--risk-b);"></span>Risk gate</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--exec-f); border-color:var(--exec-b);"></span>Execution</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--port-f); border-color:var(--port-b);"></span>Portfolio state</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--log-f); border-color:var(--log-b);"></span>Logging (cross-cutting)</div>
+    <div class="line-key">
+      <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="var(--arrow)" stroke-width="2"></line></svg>
+      Data / control flow
+    </div>
+    <div class="line-key">
+      <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="var(--arrow-dash)" stroke-width="2" stroke-dasharray="5 4"></line></svg>
+      Feedback loop / cross-cutting
+    </div>
+  </footer>
+</div>

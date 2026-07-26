@@ -1,0 +1,22 @@
+# Template. Copy to config.yaml and fill in your own values:
+#
+#     cp config_manager/config.example.yaml config_manager/config.yaml
+#
+# config.yaml is gitignored because it holds live API credentials. This
+# example file is the one that belongs in version control.
+#
+# Credentials are only ever read when placing a real order. Paper mode - the
+# default everywhere - never touches them, so you can run the whole engine
+# without filling this in.
+
+api:
+  api_key: "your_client_id"
+  api_secret: "your_client_secret"
+  # true  -> test.deribit.com (paper funds, safe to experiment with)
+  # false -> www.deribit.com  (REAL FUNDS)
+  testnet: true
+
+# Order-size bounds enforced by pre-trade validation, in coin.
+risk:
+  min_acceptable_order_size: 0.1
+  max_acceptable_order_size: 1.0

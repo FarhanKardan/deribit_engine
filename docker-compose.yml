@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  # Web control panel. Serves the UI and supervises the bots defined in it,
+  # so this is the one to run unless you specifically want a single
+  # headless engine (see the `engine` service below).
+  control-panel:
+    build: .
+    container_name: deribit-control-panel
+    restart: unless-stopped
+    command: ["python", "run_webui.py", "--host", "0.0.0.0", "--port", "8787"]
+    ports:
+      # Loopback-bound on the host on purpose. The panel has no
+      # authentication and can start live trading, so publishing it as
+      # "8787:8787" would expose those capabilities to your whole network.
+      # --host 0.0.0.0 above is only to reach it from outside the container.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./logs:/app/logs
+      - ./state:/app/state          # bots, positions, risk halts must survive a restart
+      - ./config_manager:/app/config_manager:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TZ=UTC
+    networks:
+      - trading-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8787/api/meta', timeout=5); sys.exit(0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Single headless engine, paper mode. Start with:
+  #     docker compose --profile headless up engine
+  engine:
+    build: .
+    container_name: deribit-engine
+    restart: unless-stopped
+    profiles: ["headless"]
+    volumes:
+      - ./logs:/app/logs
+      - ./state:/app/state
+      - ./config_manager:/app/config_manager:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TZ=UTC
+    networks:
+      - trading-network
+
+networks:
+  trading-network:
+    driver: bridge
