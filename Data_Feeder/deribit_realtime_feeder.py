@@ -303,7 +303,20 @@ class DeribitRealtimeOptionChainFeeder:
 
     async def stream(self) -> AsyncIterator[DeribitOptionChainExtended]:
         """Yield a fresh option-chain snapshot every `publish_interval_sec`,
-        skipping publication when nothing changed since the last tick."""
+        skipping publication when nothing changed since the last tick.
+
+        Breaking out of this generator SHUTS THE FEEDER DOWN. The `finally`
+        below calls stop(), which sets the client's `_stopping` flag and exits
+        `_run_forever` - so the reconnect loop and the stall watchdog are gone
+        for good, and the feeder will never recover a dropped socket again.
+        That is correct for a real consumer finishing with the feed
+        (trading_engine.py only breaks on deliberate shutdown), but it makes
+        `async for chain in feeder.stream(): break` a trap: it looks like
+        "grab one snapshot" and actually tears down the connection.
+
+        For a one-off read use `await feeder.snapshot()` instead. To watch the
+        feed while doing something else, iterate in a task that never breaks.
+        """
         await self.start()
         try:
             while True:
