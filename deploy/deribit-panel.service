@@ -1,0 +1,63 @@
+[Unit]
+Description=Deribit options engine - control panel
+Documentation=https://github.com/FarhanKardan/deribit_engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=deribit
+Group=deribit
+
+# Mandatory, not cosmetic: logger/logger.py resolves its log directory as the
+# relative path "logs", so the panel writes into whatever CWD it inherits.
+# Without this it would scatter logs wherever systemd happened to start it.
+WorkingDirectory=/opt/deribit-engine
+ExecStart=/opt/deribit-engine/.venv/bin/python run_webui.py --host 127.0.0.1 --port 8787
+
+# 127.0.0.1 above is deliberate and should stay. The panel has no
+# authentication and can start live trading and read the credential store -
+# binding it to a routable address on a public VPS hands those capabilities to
+# anyone who can reach the port. Reach it over an SSH tunnel instead:
+#     ssh -L 8787:127.0.0.1:8787 deribit@<server>
+
+Restart=always
+RestartSec=5
+# Don't let a crash-loop hammer Deribit's websocket endpoint.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=TZ=UTC
+
+# --- hardening -------------------------------------------------------------
+# This process holds API credentials that can move real money, so it gets no
+# more of the filesystem than it needs.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# ProtectSystem=strict makes everything read-only; these two are the only
+# paths the engine legitimately writes (positions, risk halts, credentials, logs).
+ReadWritePaths=/opt/deribit-engine/state /opt/deribit-engine/logs
+
+# Measured footprint is ~56 MB with two currencies streaming. This ceiling is
+# a runaway guard, not a target - it will not bind in normal operation.
+MemoryMax=768M
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=deribit-panel
+
+[Install]
+WantedBy=multi-user.target
