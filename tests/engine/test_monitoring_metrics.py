@@ -149,5 +149,5 @@ def test_snapshot_serializes_cleanly(tmp_path, sample_chain):
     portfolio = PortfolioContext.build(store, sample_chain)
     d = MetricsCollector(store).snapshot(sample_chain, portfolio, RiskState(persist=False)).as_dict()
 
-    assert set(["timestamp", "greeks", "performance", "equity", "drawdown"]).issubset(d)
+    assert {"timestamp", "greeks", "performance", "equity", "drawdown"}.issubset(d)
     assert isinstance(d["greeks"], dict)

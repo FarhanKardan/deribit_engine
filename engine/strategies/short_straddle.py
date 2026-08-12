@@ -41,6 +41,6 @@ class ShortStraddleStrategy:
             except LegNotExecutable:
                 continue
             opportunities.append(
-                build_opportunity(strategy_type=self.type, legs=[call_leg, put_leg], ctx=ctx)
+                build_opportunity(strategy_type=self.type, legs=[call_leg, put_leg], ctx=ctx, config=config)
             )
         return opportunities

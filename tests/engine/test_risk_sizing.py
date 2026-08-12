@@ -32,7 +32,7 @@ def opp(*, margin=0.1, max_contracts=10.0, net_debit=None, net_credit=0.02):
 
 
 def limits(**kwargs):
-    base = dict(max_position_margin=1.0, max_portfolio_margin=10.0, max_contracts_per_trade=None, min_contracts=0.1)
+    base = {"max_position_margin": 1.0, "max_portfolio_margin": 10.0, "max_contracts_per_trade": None, "min_contracts": 0.1}
     base.update(kwargs)
     return RiskLimits(**base)
 

@@ -15,7 +15,7 @@ correct - selling puts is a bullish, long-delta position.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, List, Optional
+from typing import Iterable
 
 from engine.types import InstrumentType, Side
 

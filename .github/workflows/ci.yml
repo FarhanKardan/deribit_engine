@@ -1,0 +1,175 @@
+name: CI
+
+# Runs on every push and PR. The release workflow (release.yml) will not
+# publish an image unless this has passed for the same commit.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:      # so release.yml can require this before publishing
+
+concurrency:
+  # A newer push makes an in-flight run irrelevant - except on main, where
+  # every commit's result is worth keeping.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # The suite is entirely synthetic; this makes a stray live call fail loudly
+  # rather than quietly succeed from a runner.
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+
+jobs:
+  test:
+    name: tests (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - run: pip install -r requirements-dev.txt
+
+      - name: Run tests with coverage
+        run: |
+          pytest tests/engine/ \
+            -p pytest_cov \
+            --cov=engine --cov=Data_Feeder --cov=webui \
+            --cov-report=term-missing --cov-report=xml \
+            --cov-fail-under=88 \
+            -q
+
+      - name: Upload coverage
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 14
+
+  static-checks:
+    name: static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+
+      - name: Compile-check every Python file
+        run: |
+          python -m compileall -q engine webui Data_Feeder Execution config_manager logger tests
+          python -m py_compile run_engine.py run_webui.py
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format check
+        run: ruff format --check .
+
+  safety:
+    name: safety gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: No live API calls from the test suite
+        # Everything under tests/ is synthetic. A test that quietly started
+        # calling Deribit would be flaky in CI and - far worse - could act on
+        # a real account. Greps for call sites, not the bare hostname, which
+        # legitimately appears in URL-construction assertions.
+        run: |
+          if grep -rnE '(requests\.(get|post|put)|websockets\.connect|\.make_request\()' tests/ ; then
+            echo "::error::tests must not make live API calls"
+            exit 1
+          fi
+
+      - name: No credentials committed
+        # config.yaml is gitignored and the repo was restarted from a clean
+        # root specifically to keep secrets out of history. This stops it
+        # coming back.
+        run: |
+          if git ls-files | grep -qx 'config_manager/config.yaml'; then
+            echo "::error::config_manager/config.yaml is tracked - it holds live API credentials"
+            exit 1
+          fi
+          if git ls-files -z | xargs -0 grep -lnE '(api_secret|client_secret)\s*[:=]\s*["'"'"']?[A-Za-z0-9_-]{16,}' \
+             | grep -v example; then
+            echo "::error::a credential-shaped value is committed"
+            exit 1
+          fi
+
+      - name: Live trading is never the default
+        # Two independent opt-ins guard real orders. If a default ever flips,
+        # every other safety property in the system is void.
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, ".")
+          from engine.execution_gateway import ExecutionGateway, ExecutionMode
+          from engine.trading_engine import EngineConfig
+          from webui.bot_config import BotConfig
+
+          assert EngineConfig().execution_mode is ExecutionMode.PAPER, "engine defaults to LIVE"
+          assert EngineConfig().confirm_live is False, "confirm_live defaults to True"
+          assert BotConfig(bot_id="x", name="x").execution_mode == "PAPER", "bot defaults to LIVE"
+          assert ExecutionGateway().mode is ExecutionMode.PAPER, "gateway defaults to LIVE"
+          try:
+              ExecutionGateway(mode=ExecutionMode.LIVE, executor=object())
+          except Exception:
+              pass
+          else:
+              sys.exit("LIVE was accepted without confirm_live")
+          print("safety defaults intact")
+          PY
+
+  docker:
+    name: docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: deribit-engine:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Container starts and serves the control panel
+        run: |
+          docker run -d --name probe -p 8787:8787 \
+            deribit-engine:ci python run_webui.py --host 0.0.0.0 --port 8787
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8787/api/meta > /dev/null; then
+              echo "control panel responded after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::control panel never became ready"
+          docker logs probe
+          exit 1
+
+      - name: Stop probe
+        if: always()
+        run: docker rm -f probe || true

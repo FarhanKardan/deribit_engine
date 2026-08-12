@@ -68,6 +68,22 @@ class Opportunity(BaseModel):
     risk_reward: Optional[NumberOrInf] = None
     moneyness: Optional[Moneyness] = None
 
+    fees_estimate: float = 0.0
+    """Round-trip commission for one contract, in the settlement currency.
+    0.0 rather than None for the same reason margin_estimate is: apply_filters
+    rejects None outright, so a missing value would silently exclude the
+    opportunity from any fee-based rule."""
+
+    settlement: str = "INVERSE"
+    settlement_currency: str = "BTC"
+    """What max_profit/max_loss/fees are denominated in. Without this a
+    linear opportunity's 1300-USDC premium and an inverse one's 0.02-BTC
+    premium are indistinguishable numbers on the same dashboard."""
+
+    implied_apy: Optional[float] = None
+    """Set only by the rate structures (box, conversion). For those, this and
+    not max_profit is the number that decides whether to trade."""
+
     expiry_yyyymmdd: str
     remaining_days_to_expiry: Optional[int] = None
 

@@ -35,9 +35,25 @@ TESTNET_REST_URL = "https://test.deribit.com/api/v2/public/"
 
 
 class DeribitAPIClient:
-    def __init__(self, currency: str = "BTC", *, testnet: bool = False, timeout: float = 10.0):
+    def __init__(
+        self,
+        currency: str = "BTC",
+        *,
+        testnet: bool = False,
+        timeout: float = 10.0,
+        index_name: Optional[str] = None,
+    ):
         self.base_url = TESTNET_REST_URL if testnet else MAINNET_REST_URL
         self.currency = currency.upper()
+        self.index_name = index_name or f"{self.currency.lower()}_usd"
+        """Which price index tracks the UNDERLYING.
+
+        It cannot be derived from `currency` for linear markets: those are
+        filed under the settlement stablecoin, so a BTC_USDC feeder passes
+        currency="USDC" and would look up `usdc_usd` - an index that is, quite
+        correctly, 1.0. Feeding a spot of $1 to the subscription filter means
+        no strike is ever near the money, so nothing gets subscribed and the
+        engine sits at zero cycles looking healthy-ish but blind."""
         self.timeout = timeout
         self.logger = get_logger("DeribitAPIClient")
 
@@ -57,11 +73,17 @@ class DeribitAPIClient:
         )
 
     def get_index_price(self) -> Optional[float]:
-        data = self._make_request("get_index_price", {"index_name": f"{self.currency.lower()}_usd"})
+        data = self._make_request("get_index_price", {"index_name": self.index_name})
         if data and "index_price" in data:
             return float(data["index_price"])
-        self.logger.warning(f"No index price available for {self.currency}")
+        self.logger.warning(f"No index price available for {self.index_name}")
         return None
+
+    def get_server_time(self) -> Optional[float]:
+        """Deribit's clock, in epoch milliseconds. Used to detect host clock
+        drift at startup - see engine/clock.py."""
+        data = self._make_request("get_time", {})
+        return float(data) if isinstance(data, (int, float)) else None
 
     def get_order_book(self, instrument_name: str, depth: int = 10) -> Optional[Dict[str, Any]]:
         return self._make_request("get_order_book", {"instrument_name": instrument_name, "depth": depth})

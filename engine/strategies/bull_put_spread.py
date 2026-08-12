@@ -42,6 +42,6 @@ class BullPutSpreadStrategy:
             except LegNotExecutable:
                 continue
             opportunities.append(
-                build_opportunity(strategy_type=self.type, legs=[long_leg, short_leg], ctx=ctx)
+                build_opportunity(strategy_type=self.type, legs=[long_leg, short_leg], ctx=ctx, config=config)
             )
         return opportunities

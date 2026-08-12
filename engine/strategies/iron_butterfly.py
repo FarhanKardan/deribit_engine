@@ -14,11 +14,11 @@ from typing import ClassVar, List, Optional
 
 from engine.models import Opportunity
 from engine.strategy_base import (
+    LegCache,
     LegNotExecutable,
     StrategyConfig,
     StrategyContext,
     build_opportunity,
-    mk_option_leg,
     nearest_strikes,
 )
 from engine.types import InstrumentType, Side, StrategyType
@@ -50,13 +50,16 @@ class IronButterflyStrategy:
         lower_wings = nearest_strikes(lower_candidates, ctx.underlying_price, config.max_strikes_per_side)
         upper_wings = nearest_strikes(upper_candidates, ctx.underlying_price, config.max_strikes_per_side)
 
+        legs_for = LegCache(config)
+        # The body is the same two legs for every butterfly here, so caching
+        # turns them from 2 x len(lower) x len(upper) constructions into 2.
         for k1 in lower_wings:
             for k3 in upper_wings:
                 try:
-                    long_put = mk_option_leg(strike=k1, leg_type=InstrumentType.PUT, side=Side.BUY, config=config)
-                    short_put = mk_option_leg(strike=center, leg_type=InstrumentType.PUT, side=Side.SELL, config=config)
-                    short_call = mk_option_leg(strike=center, leg_type=InstrumentType.CALL, side=Side.SELL, config=config)
-                    long_call = mk_option_leg(strike=k3, leg_type=InstrumentType.CALL, side=Side.BUY, config=config)
+                    long_put = legs_for.get(k1, InstrumentType.PUT, Side.BUY)
+                    short_put = legs_for.get(center, InstrumentType.PUT, Side.SELL)
+                    short_call = legs_for.get(center, InstrumentType.CALL, Side.SELL)
+                    long_call = legs_for.get(k3, InstrumentType.CALL, Side.BUY)
                 except LegNotExecutable:
                     continue
                 opportunities.append(
@@ -64,6 +67,7 @@ class IronButterflyStrategy:
                         strategy_type=self.type,
                         legs=[long_put, short_put, short_call, long_call],
                         ctx=ctx,
+                        config=config,
                     )
                 )
         return opportunities

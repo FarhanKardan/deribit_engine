@@ -18,11 +18,9 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-from engine.execution_gateway import ExecutionMode
 from engine.monitoring import AlertManager, CollectingSink, LogSink
-from engine.risk import PortfolioContext, RiskState
 from engine.trading_engine import TradingEngine
 from logger import get_logger
 from webui.bot_config import BotConfig
@@ -318,6 +316,14 @@ class BotSupervisor:
                 "total_margin": round(store.total_open_margin(), 6),
                 "realized_today": round(engine.risk.state.realized_today, 6),
                 "cumulative_realized": round(engine.risk.state.data.cumulative_realized, 6),
+                # Everything above is denominated in this, and BTC vs USDC
+                # differ by five orders of magnitude - an unlabelled number
+                # is unreadable once a linear bot is on the same dashboard.
+                "settlement_currency": engine.config.scan_config.market.settlement_currency,
+                "settlement": engine.config.scan_config.market.settlement.value,
+                "fees_paid": round(
+                    sum(p.fees_total for p in engine.store.get_closed_positions()), 6
+                ),
                 "peak_equity": round(engine.risk.state.data.peak_equity, 6),
                 "performance": engine.metrics.performance().as_dict(),
                 "positions": [
@@ -346,7 +352,11 @@ class BotSupervisor:
                         "position_id": p.position_id,
                         "strategy": p.strategy_type,
                         "reason": p.close_reason,
+                        # Both are position totals in the settlement currency,
+                        # matching the realized/cumulative figures above.
                         "realized_pnl": p.realized_pnl,
+                        "fees": p.fees_total,
+                        "contracts": p.contracts,
                         "closed_at": p.closed_at,
                     }
                     for p in sorted(

@@ -151,9 +151,10 @@ class ExecutionGateway:
 
     def close_position(self, position: Position, store: PositionStore, *, reason: str, chain=None) -> float:
         """Closes every leg (opposite side of how it was opened) and returns
-        realized P&L (coin, per contract). Does not roll back on partial
-        failure - once closing starts, the goal is to reach flat, not to
-        re-open what just closed successfully.
+        realized P&L (coin, TOTAL for the position - gross of commission, which
+        PositionStore.close_position nets off what it records). Does not roll
+        back on partial failure - once closing starts, the goal is to reach
+        flat, not to re-open what just closed successfully.
 
         PAPER mode marks-to-market against `chain`'s current bid/ask rather
         than trivially returning the entry price, so simulated P&L reflects
@@ -161,19 +162,21 @@ class ExecutionGateway:
         if self.mode == ExecutionMode.PAPER:
             if chain is None:
                 raise ExecutionError("PAPER close requires the current chain snapshot for mark-to-market pricing")
-            realized = position.mark_to_market(chain)
+            realized = position.unrealized_pnl(chain)
             if realized is None:
                 raise ExecutionError(f"No current quotes available to mark-to-market {position.position_id}")
             self.logger.info(f"[PAPER] close {position.position_id}: {reason} (pnl={realized:.6f})")
             store.close_position(position.position_id, realized_pnl=realized, reason=reason)
             return realized
 
-        realized = 0.0
+        # Leg prices are per contract, so the per-leg differences accumulate a
+        # per-contract P&L; scale once at the end to the position total.
+        per_contract = 0.0
         errors: List[str] = []
         for leg in position.legs:
             try:
                 exit_price = self._close_leg(leg)
-                realized += (leg.entry_price - exit_price) if leg.side == "SELL" else (exit_price - leg.entry_price)
+                per_contract += (leg.entry_price - exit_price) if leg.side == "SELL" else (exit_price - leg.entry_price)
             except Exception as exc:
                 errors.append(f"{leg.contract_name}: {exc}")
                 self.logger.error(f"Failed to close leg {leg.contract_name}: {exc}")
@@ -183,6 +186,7 @@ class ExecutionGateway:
                 f"Position {position.position_id} only partially closed - manual follow-up required: {'; '.join(errors)}"
             )
 
+        realized = per_contract * position.contracts
         store.close_position(position.position_id, realized_pnl=realized, reason=reason)
         return realized
 

@@ -31,6 +31,14 @@ class StrategyType(str, Enum):
     IRON_CONDOR = "IRON_CONDOR"
     IRON_BUTTERFLY = "IRON_BUTTERFLY"
 
+    # Rate structures. These are not directional bets - they lend or borrow
+    # USD, and are judged on the interest rate they imply rather than on a
+    # profit target. See engine/financing.py.
+    LONG_BOX = "LONG_BOX"
+    SHORT_BOX = "SHORT_BOX"
+    CONVERSION = "CONVERSION"
+    REVERSAL = "REVERSAL"
+
 
 class Side(str, Enum):
     BUY = "BUY"

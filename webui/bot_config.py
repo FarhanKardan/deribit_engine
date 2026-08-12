@@ -27,6 +27,7 @@ from engine.execution_gateway import ExecutionMode
 from engine.risk import RiskLimits
 from engine.scanner import FilterRule
 from engine.strategy_base import StrategyConfig
+from engine.settlement import market_for
 from engine.trading_engine import EngineConfig
 from engine.types import StrategyType
 from logger import get_logger
@@ -45,7 +46,12 @@ class BotConfig:
     name: str
 
     # market
-    currency: str = "BTC"
+    market: str = "BTC"
+    """Which option book to trade, and therefore which settlement regime:
+    `BTC`/`ETH` are coin-settled (inverse), `BTC_USDC`/`ETH_USDC` are
+    stablecoin-settled (linear). Deribit lists no USDT options at all - the
+    stablecoin book is USDC - so market_for() rejects a _USDT spelling rather
+    than quietly trading something else."""
     testnet: bool = False
     strategies: List[str] = field(default_factory=lambda: ["short_put"])
 
@@ -79,6 +85,11 @@ class BotConfig:
     # exits
     take_profit_pct: Optional[float] = 0.6
     stop_loss_multiplier: Optional[float] = 2.0
+
+    # rate structures (box spreads). Judged on the USD interest rate they
+    # imply, never on raw profit - see engine/financing.py.
+    min_lend_apy: float = 0.06
+    max_borrow_apy: float = 0.02
 
     # ops
     status_interval_sec: float = 60.0
@@ -137,7 +148,7 @@ class BotConfig:
     def to_engine_config(self) -> EngineConfig:
         os.makedirs(self.state_dir, exist_ok=True)
         return EngineConfig(
-            currency=self.currency,
+            currency=self.market,
             testnet=self.testnet,
             publish_interval_sec=self.publish_interval_sec,
             strategy_types=self.strategy_types(),
@@ -145,6 +156,9 @@ class BotConfig:
                 min_required_volume=self.min_volume,
                 max_bid_ask_spread_pct=self.max_spread_pct,
                 max_strikes_per_side=self.max_strikes_per_side,
+                market=market_for(self.market),
+                min_lend_apy=self.min_lend_apy,
+                max_borrow_apy=self.max_borrow_apy,
             ),
             filters=(FilterRule("margin_estimate", "lte", self.max_position_margin),),
             candidates_per_cycle=self.candidates_per_cycle,
@@ -176,7 +190,9 @@ class BotConfig:
 # setting cannot be added to one and forgotten in the other.
 FIELD_SPECS: List[Dict[str, Any]] = [
     {"key": "name", "label": "Bot name", "type": "text", "group": "General"},
-    {"key": "currency", "label": "Currency", "type": "select", "options": ["BTC", "ETH"], "group": "General"},
+    {"key": "market", "label": "Market", "type": "select",
+     "options": ["BTC", "ETH", "BTC_USDC", "ETH_USDC"], "group": "General",
+     "help": "BTC/ETH settle in coin; _USDC settle in USDC. Deribit has no USDT options"},
     {"key": "strategies", "label": "Strategies", "type": "strategies", "group": "General"},
     {"key": "execution_mode", "label": "Execution", "type": "select", "options": ["PAPER", "LIVE"], "group": "General"},
     {"key": "testnet", "label": "Use testnet", "type": "bool", "group": "General"},
@@ -210,6 +226,11 @@ FIELD_SPECS: List[Dict[str, Any]] = [
     {"key": "take_profit_pct", "label": "Take profit (frac)", "type": "number", "step": 0.05, "group": "Exits"},
     {"key": "stop_loss_multiplier", "label": "Stop loss (multiple)", "type": "number", "step": 0.5, "group": "Exits"},
     {"key": "status_interval_sec", "label": "Status log interval (s)", "type": "number", "step": 10, "group": "Exits"},
+    {"key": "min_lend_apy", "label": "Min lend APY (box)", "type": "number", "step": 0.01,
+     "group": "Risk", "help": "Long box only trades above this rate. Live BTC boxes imply ~2.4%"},
+    {"key": "max_borrow_apy", "label": "Max borrow APY (box)", "type": "number", "step": 0.01,
+     "group": "Risk", "help": "Short box only trades below this rate"},
+
     {"key": "reconcile_interval_sec", "label": "Book check interval (s)", "type": "number", "step": 60,
      "group": "Exits", "help": "Live bots only; 0 = only at startup"},
     {"key": "halt_on_reconcile_mismatch", "label": "Halt if book mismatches", "type": "bool",

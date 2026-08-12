@@ -1,0 +1,30 @@
+# Lint config. Deliberately permissive on line length: this codebase carries a
+# lot of explanatory comments, and reflowing them to 88 columns would make them
+# harder to read, not easier.
+line-length = 120
+target-version = "py310"
+
+[lint]
+# Bug-catchers only. Deliberately excludes "I" (import order) and "UP"
+# (typing.Dict -> dict): both would rewrite hundreds of lines across the
+# codebase for no behavioural gain, and a lint gate that demands a mass
+# refactor before it goes green is a gate people turn off.
+#
+#   E/W  pycodestyle errors
+#   F    pyflakes - undefined names, unused imports, f-strings without fields
+#   B    bugbear - mutable defaults, loop-variable capture, silent except
+#   C4   comprehension misuse
+select = ["E", "F", "W", "B", "C4"]
+ignore = [
+    "E501",   # line length - see line-length above
+    "B008",   # call in a default arg: the pydantic/dataclass Field() idiom
+    "E741",   # "l" as a name reads fine in short leg comprehensions
+]
+
+[lint.per-file-ignores]
+# Tests import fixtures from conftest by name and re-import mid-file to keep
+# related assertions together.
+"tests/**" = ["E402", "F401"]
+
+[format]
+quote-style = "double"

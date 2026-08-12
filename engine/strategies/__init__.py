@@ -9,6 +9,7 @@ from engine.strategies.long_put import LongPutStrategy
 from engine.strategies.short_call import ShortCallStrategy
 from engine.strategies.short_put import ShortPutStrategy
 from engine.strategies.short_straddle import ShortStraddleStrategy
+from engine.strategies.box_spread import LongBoxStrategy, ShortBoxStrategy
 from engine.strategies.short_strangle import ShortStrangleStrategy
 from engine.strategies.straddle import StraddleStrategy
 from engine.strategies.strangle import StrangleStrategy
@@ -28,6 +29,8 @@ ALL_STRATEGY_CLASSES = [
     ShortStrangleStrategy,
     IronCondorStrategy,
     IronButterflyStrategy,
+    LongBoxStrategy,
+    ShortBoxStrategy,
 ]
 
 __all__ = [cls.__name__ for cls in ALL_STRATEGY_CLASSES] + ["ALL_STRATEGY_CLASSES"]

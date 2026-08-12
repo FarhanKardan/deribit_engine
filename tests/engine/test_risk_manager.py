@@ -49,7 +49,7 @@ def make_manager(limits=None, **limit_kwargs):
     """Risk manager with in-memory (non-persisted) state so tests never touch
     the real state/risk_state.json."""
     if limits is None:
-        defaults = dict(max_position_margin=10.0, max_portfolio_margin=10.0, max_portfolio_delta=None)
+        defaults = {"max_position_margin": 10.0, "max_portfolio_margin": 10.0, "max_portfolio_delta": None}
         defaults.update(limit_kwargs)
         limits = RiskLimits(**defaults)
     return RiskManager(limits, state=RiskState(persist=False))

@@ -139,7 +139,10 @@ def scan_chain(
             currency=chain.currency or chain.symbol or "",
             expiry_yyyymmdd=expiry.expiry_yyyymmdd,
             remaining_days_to_expiry=_days_to_expiry(expiry.expiry_yyyymmdd),
-            underlying_price=chain.underlying_price or 0.0,
+            # This expiry's own forward when the feed supplies it, rather than
+            # whichever expiry's forward happened to arrive last.
+            underlying_price=expiry.forward_price or chain.underlying_price or 0.0,
+            index_price=chain.index_price or chain.underlying_price or 0.0,
         )
         all_opportunities.extend(scan_expiry(strategy, ctx=ctx, expiry=expiry, config=config))
 

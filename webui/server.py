@@ -17,7 +17,6 @@ import json
 import mimetypes
 import os
 import re
-import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -119,7 +118,7 @@ class ControlPanelApp:
         try:
             self.supervisor.register(bot)
         except ValueError as exc:
-            raise ApiError(str(exc), 409)
+            raise ApiError(str(exc), 409) from exc
         self.bots.save(bot)
         return {**bot.to_dict(), "runtime": self.supervisor.status_payload(bot_id)}
 
@@ -127,7 +126,7 @@ class ControlPanelApp:
         try:
             bot.strategy_types()
         except ValueError as exc:
-            raise ApiError(str(exc))
+            raise ApiError(str(exc)) from exc
         if bot.execution_mode not in ("PAPER", "LIVE"):
             raise ApiError("execution_mode must be PAPER or LIVE")
         if bot.execution_mode == "LIVE" and self.secrets.get(bot.credential_profile) is None:
@@ -142,7 +141,7 @@ class ControlPanelApp:
         try:
             self.supervisor.unregister(bot_id)
         except ValueError as exc:
-            raise ApiError(str(exc), 409)
+            raise ApiError(str(exc), 409) from exc
         self.bots.delete(bot_id)
         return {"deleted": bot_id}
 
@@ -156,7 +155,7 @@ class ControlPanelApp:
         try:
             self.supervisor.start_bot(bot_id)
         except Exception as exc:
-            raise ApiError(str(exc), 500)
+            raise ApiError(str(exc), 500) from exc
         return {"bot_id": bot_id, "runtime": self.supervisor.status_payload(bot_id)}
 
     def stop_bot(self, _body, _query, bot_id: str) -> Dict[str, Any]:
@@ -198,7 +197,7 @@ class ControlPanelApp:
                 profile, body.get("api_key", ""), body.get("api_secret", ""), bool(body.get("testnet", True))
             )
         except ValueError as exc:
-            raise ApiError(str(exc))
+            raise ApiError(str(exc)) from exc
         # Returns only the masked description - never the values just stored.
         return {"profile": profile, **self.secrets.describe(profile)}
 

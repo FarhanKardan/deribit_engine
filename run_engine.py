@@ -27,6 +27,7 @@ import sys
 from engine.execution_gateway import ExecutionMode
 from Data_Feeder.subscription_filter import SubscriptionFilter
 from engine.risk import RiskLimits, RiskState
+from engine.settlement import market_for
 from engine.scanner import FilterRule
 from engine.strategy_base import StrategyConfig
 from engine.trading_engine import EngineConfig, TradingEngine
@@ -47,7 +48,9 @@ def _parse_strategies(raw: str):
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Deribit systematic options trading engine")
-    parser.add_argument("--currency", default="BTC", choices=["BTC", "ETH"])
+    parser.add_argument("--currency", default="BTC",
+                        choices=["BTC", "ETH", "BTC_USDC", "ETH_USDC"],
+                        help="Market, not just a coin: BTC/ETH settle in coin, _USDC in USDC")
     parser.add_argument("--testnet", action="store_true", help="Use Deribit's test.deribit.com endpoint")
     parser.add_argument(
         "--strategies",
@@ -70,6 +73,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                              "boundary flapping in and out as spot jitters.")
     parser.add_argument("--stream-max-dte", type=int, default=400,
                         help="Only stream expiries within this many days (0 = no limit)")
+
+    rates = parser.add_argument_group("rate structures (box spreads)")
+    rates.add_argument("--min-lend-apy", type=float, default=0.06,
+                       help="Long box only trades above this implied USD rate. Live BTC boxes imply ~2.4%%")
+    rates.add_argument("--max-borrow-apy", type=float, default=0.02,
+                       help="Short box only trades below this implied USD rate")
 
     risk = parser.add_argument_group("risk limits")
     risk.add_argument("--max-positions", type=int, default=5)
@@ -154,6 +163,11 @@ def main(argv=None) -> int:
         min_required_volume=args.min_volume,
         max_bid_ask_spread_pct=args.max_spread_pct,
         max_strikes_per_side=args.max_strikes_per_side,
+        # Picks the settlement regime, and with it the payoff maths, the fee
+        # denomination and what P&L is quoted in.
+        market=market_for(args.currency),
+        min_lend_apy=args.min_lend_apy,
+        max_borrow_apy=args.max_borrow_apy,
     )
     risk_limits = RiskLimits(
         max_concurrent_positions=args.max_positions,

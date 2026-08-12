@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Optional, Sequence
 
+from engine.clock import report_clock_skew
 from engine.execution_gateway import ExecutionError, ExecutionGateway, ExecutionMode
 from engine.monitoring import AlertManager, HealthMonitor, MetricsCollector
 from engine.portfolio import Position, PositionStore
@@ -45,6 +46,8 @@ from Data_Feeder.subscription_filter import SubscriptionFilter
 @dataclass
 class EngineConfig:
     currency: str = "BTC"
+    """Market spec, not just a coin: "BTC"/"ETH" for the inverse books,
+    "BTC_USDC"/"ETH_USDC" for the linear ones."""
     testnet: bool = False
     publish_interval_sec: float = 2.0
     strategy_types: Sequence[StrategyType] = field(default_factory=lambda: (StrategyType.SHORT_PUT,))
@@ -154,6 +157,11 @@ class TradingEngine:
                 f"engine started in a halted state: {self.risk.state.data.halt_reason}",
             )
 
+        # Days-to-expiry, the daily-loss rollover and the box-spread rate
+        # maths all read the wall clock. A host that is minutes out will
+        # expire options early and annualize over the wrong tenor.
+        await self._check_clock()
+
         # Before touching the market, confirm the book we loaded from disk is
         # the book the exchange thinks we have. A crash between placing an
         # order and recording it, or a trade made by hand, leaves the two out
@@ -224,6 +232,16 @@ class TradingEngine:
             await self._scan_and_enter(chain, PortfolioContext.build(self.store, chain))
 
         self._maybe_log_status(chain)
+
+    async def _check_clock(self) -> None:
+        """Compare the host clock against Deribit's, if the feeder can reach
+        it. Guarded on the attribute rather than assumed: test feeders have no
+        REST client, and an unconditional call would make the suite hit the
+        network - which the CI explicitly forbids, for good reason."""
+        rest_client = getattr(self.feeder, "_rest_client", None)
+        if rest_client is None:
+            return
+        await asyncio.to_thread(report_clock_skew, rest_client, self.alerts, self.logger)
 
     # ---- reconciliation --------------------------------------------------
 
@@ -353,7 +371,9 @@ class TradingEngine:
 
     async def _monitor_open_positions(self, chain) -> None:
         for position in self.store.get_open_positions():
-            pnl = position.mark_to_market(chain)
+            # Total, not per-contract: the exit thresholds it is measured
+            # against are totals too (see PositionStore.open_position).
+            pnl = position.unrealized_pnl(chain)
             if pnl is None:
                 if self._is_past_expiry(position.expiry_yyyymmdd):
                     self._reconcile_expired_position(position)
@@ -362,22 +382,28 @@ class TradingEngine:
             if not should_close:
                 continue
             try:
-                realized = self.gateway.close_position(position, self.store, reason=reason, chain=chain)
+                self.gateway.close_position(position, self.store, reason=reason, chain=chain)
             except ExecutionError as exc:
                 self.logger.error(f"Failed to close {position.position_id}: {exc}")
                 self.alerts.critical("execution.close_failed", f"{position.position_id}: {exc}")
                 continue
 
-            total = realized * position.contracts
+            # What the book recorded, which is the position total net of
+            # commission - the gateway returns the gross figure. Feeding the
+            # breakers anything else means fees never count against the daily
+            # loss limit or the drawdown.
+            total = position.realized_pnl or 0.0
             self.risk.record_realized_pnl(total)
             self.logger.info(
                 f"Closed {position.position_id}: {reason} "
-                f"(pnl={total:+.6f} coin over {position.contracts:g} contracts)"
+                f"(pnl={total:+.6f} coin net of fees over {position.contracts:g} contracts)"
             )
             self.alerts.info("position.closed", f"{position.position_id}: {reason}", pnl=round(total, 6))
 
     @staticmethod
     def _should_close(position: Position, pnl: float):
+        """`pnl` is the position's TOTAL unrealized P&L, matching the units
+        the thresholds were stored in."""
         if position.take_profit_pnl is not None and pnl >= position.take_profit_pnl:
             return True, "Take Profit"
         if position.stop_loss_pnl is not None and pnl <= -position.stop_loss_pnl:

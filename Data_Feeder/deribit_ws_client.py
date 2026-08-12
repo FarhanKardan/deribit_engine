@@ -276,7 +276,7 @@ class DeribitWebSocketClient:
             return await asyncio.wait_for(fut, timeout=self.request_timeout_sec)
         except asyncio.TimeoutError:
             self._pending.pop(req_id, None)
-            raise TimeoutError(f"Timed out waiting for response to {method} (id={req_id})")
+            raise TimeoutError(f"Timed out waiting for response to {method} (id={req_id})") from None
 
     async def subscribe(self, channels: Iterable[str], batch_size: int = 100) -> None:
         """Subscribe to public channels, batching to keep individual RPC payloads small."""

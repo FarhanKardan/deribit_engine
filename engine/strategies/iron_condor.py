@@ -14,11 +14,11 @@ from typing import ClassVar, List
 
 from engine.models import Opportunity
 from engine.strategy_base import (
+    LegCache,
     LegNotExecutable,
     StrategyConfig,
     StrategyContext,
     build_opportunity,
-    mk_option_leg,
     nearest_strikes,
 )
 from engine.types import InstrumentType, Side, StrategyType
@@ -39,15 +39,23 @@ class IronCondorStrategy:
         put_strikes = nearest_strikes(put_candidates, ctx.underlying_price, config.max_strikes_per_side)
         call_strikes = nearest_strikes(call_candidates, ctx.underlying_price, config.max_strikes_per_side)
 
+        legs_for = LegCache(config)
+        wing = config.max_wing_strikes
+
         for i, k1 in enumerate(put_strikes):
-            for k2 in put_strikes[i + 1 :]:
+            # Bounding the wing keeps this O(n^2 * w^2) instead of O(n^4), and
+            # keeps the candidate set to condors that are comparable with each
+            # other rather than a spread of wildly different risk profiles.
+            put_hi = len(put_strikes) if wing is None else min(i + 1 + wing, len(put_strikes))
+            for k2 in put_strikes[i + 1 : put_hi]:
                 for j, k3 in enumerate(call_strikes):
-                    for k4 in call_strikes[j + 1 :]:
+                    call_hi = len(call_strikes) if wing is None else min(j + 1 + wing, len(call_strikes))
+                    for k4 in call_strikes[j + 1 : call_hi]:
                         try:
-                            long_put = mk_option_leg(strike=k1, leg_type=InstrumentType.PUT, side=Side.BUY, config=config)
-                            short_put = mk_option_leg(strike=k2, leg_type=InstrumentType.PUT, side=Side.SELL, config=config)
-                            short_call = mk_option_leg(strike=k3, leg_type=InstrumentType.CALL, side=Side.SELL, config=config)
-                            long_call = mk_option_leg(strike=k4, leg_type=InstrumentType.CALL, side=Side.BUY, config=config)
+                            long_put = legs_for.get(k1, InstrumentType.PUT, Side.BUY)
+                            short_put = legs_for.get(k2, InstrumentType.PUT, Side.SELL)
+                            short_call = legs_for.get(k3, InstrumentType.CALL, Side.SELL)
+                            long_call = legs_for.get(k4, InstrumentType.CALL, Side.BUY)
                         except LegNotExecutable:
                             continue
                         opportunities.append(
@@ -55,6 +63,7 @@ class IronCondorStrategy:
                                 strategy_type=self.type,
                                 legs=[long_put, short_put, short_call, long_call],
                                 ctx=ctx,
+                                config=config,
                             )
                         )
         return opportunities

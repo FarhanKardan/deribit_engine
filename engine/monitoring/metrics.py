@@ -33,6 +33,10 @@ class PerformanceStats:
     avg_loss: Optional[float] = None
     best: Optional[float] = None
     worst: Optional[float] = None
+    """Every figure here is in coin and is a position TOTAL net of commission,
+    the same units as RiskState.cumulative_realized - so `total_realized` and
+    the cumulative realized on a snapshot are directly comparable. See the
+    Position docstring for the convention."""
 
     @property
     def win_rate(self) -> Optional[float]:
@@ -122,7 +126,7 @@ class MetricsCollector:
         unreconciled = 0
 
         for position in closed:
-            pnl = position.realized_pnl
+            pnl = position.realized_pnl  # total, net of fees
             if pnl is None:
                 unreconciled += 1
             elif pnl >= 0:

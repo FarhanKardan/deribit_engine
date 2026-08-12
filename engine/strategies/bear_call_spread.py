@@ -41,6 +41,6 @@ class BearCallSpreadStrategy:
             except LegNotExecutable:
                 continue
             opportunities.append(
-                build_opportunity(strategy_type=self.type, legs=[short_leg, long_leg], ctx=ctx)
+                build_opportunity(strategy_type=self.type, legs=[short_leg, long_leg], ctx=ctx, config=config)
             )
         return opportunities

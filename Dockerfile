@@ -1,10 +1,12 @@
 # Use Python 3.11 slim image for smaller size
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONPATH=/app
+# Unbuffered + no .pyc keeps container logs live and the image clean.
+ENV TZ=UTC
 
 # Set working directory
 WORKDIR /app
@@ -33,12 +35,15 @@ RUN useradd --create-home --shell /bin/bash app && \
     chown -R app:app /app
 USER app
 
-# Expose port (if needed for web interface in future)
-EXPOSE 8000
+EXPOSE 8787
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import sys; sys.exit(0)" || exit 1
+# A health check that only proves the interpreter starts proves nothing - the
+# container would report healthy with a dead feed and a halted engine. This
+# asks the control panel whether it is actually serving.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request,sys; \
+sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8787/api/meta', timeout=5).status==200 else 1)" \
+    || exit 1
 
 # Default command - PAPER mode by default; override in docker-compose or at
 # `docker run` to pass --live --confirm-live plus your chosen strategies/risk

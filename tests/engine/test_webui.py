@@ -19,14 +19,32 @@ from webui.server import ApiError, ControlPanelApp
 
 def test_bot_config_maps_to_engine_and_risk(tmp_path, monkeypatch):
     monkeypatch.setattr("webui.bot_config.BOT_STATE_ROOT", str(tmp_path / "bots"))
-    bot = BotConfig(bot_id="b1", name="Test", currency="ETH", max_positions=7, max_delta=3.0)
+    bot = BotConfig(bot_id="b1", name="Test", market="ETH", max_positions=7, max_delta=3.0)
 
     engine_config = bot.to_engine_config()
     limits = bot.to_risk_limits()
 
     assert engine_config.currency == "ETH"
+    assert engine_config.scan_config.market.settlement.value == "INVERSE"
     assert limits.max_concurrent_positions == 7
     assert limits.max_portfolio_delta == 3.0
+
+
+def test_a_usdc_bot_gets_the_linear_settlement_regime(tmp_path, monkeypatch):
+    """The market field picks the payoff maths, not just a label - a linear
+    bot priced with inverse formulas would misvalue every position it holds."""
+    monkeypatch.setattr("webui.bot_config.BOT_STATE_ROOT", str(tmp_path / "bots"))
+    cfg = BotConfig(bot_id="b1", name="Test", market="BTC_USDC").to_engine_config()
+    assert cfg.scan_config.market.settlement.value == "LINEAR"
+    assert cfg.scan_config.market.settlement_currency == "USDC"
+
+
+def test_a_usdt_market_is_refused_with_the_reason(tmp_path, monkeypatch):
+    """Deribit lists no USDT options. Failing loudly beats silently trading
+    the USDC book the user did not select."""
+    monkeypatch.setattr("webui.bot_config.BOT_STATE_ROOT", str(tmp_path / "bots"))
+    with pytest.raises(ValueError, match="USDC"):
+        BotConfig(bot_id="b1", name="Test", market="BTC_USDT").to_engine_config()
 
 
 def test_each_bot_gets_its_own_state_files(tmp_path, monkeypatch):

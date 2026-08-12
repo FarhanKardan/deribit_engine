@@ -38,5 +38,5 @@ class ShortPutStrategy:
                 leg = mk_option_leg(strike=strike, leg_type=InstrumentType.PUT, side=Side.SELL, config=config)
             except LegNotExecutable:
                 continue
-            opportunities.append(build_opportunity(strategy_type=self.type, legs=[leg], ctx=ctx))
+            opportunities.append(build_opportunity(strategy_type=self.type, legs=[leg], ctx=ctx, config=config))
         return opportunities

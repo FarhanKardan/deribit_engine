@@ -52,7 +52,7 @@ class FakeConnection:
         try:
             return await asyncio.wait_for(get_task, timeout=5.0)
         except asyncio.TimeoutError:
-            raise StopAsyncIteration
+            raise StopAsyncIteration from None
 
     async def close(self):
         self._closed = True

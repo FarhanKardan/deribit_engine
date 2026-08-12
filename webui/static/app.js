@@ -149,6 +149,10 @@ function renderOverview() {
   }
 
   const perf = pf.performance || {};
+  // P&L is denominated in the settlement currency, and BTC vs USDC differ by
+  // five orders of magnitude - an unlabelled number is unreadable as soon as
+  // an inverse and a linear bot share a dashboard.
+  const ccy = pf.settlement_currency || 'coin';
   const winRate = perf.win_rate === null || perf.win_rate === undefined ? '—' : `${Math.round(perf.win_rate * 100)}%`;
 
   $('stat-row').innerHTML = `
@@ -157,7 +161,7 @@ function renderOverview() {
       <div class="stat-sub">margin ${num(pf.total_margin)}</div></div>
     <div class="stat"><div class="stat-label">Realized today</div>
       <div class="stat-value ${cls(pf.realized_today)}">${signed(pf.realized_today)}</div>
-      <div class="stat-sub">coin</div></div>
+      <div class="stat-sub">${esc(ccy)}</div></div>
     <div class="stat"><div class="stat-label">Cumulative</div>
       <div class="stat-value ${cls(pf.cumulative_realized)}">${signed(pf.cumulative_realized)}</div>
       <div class="stat-sub">peak ${num(pf.peak_equity)}</div></div>
@@ -166,7 +170,13 @@ function renderOverview() {
       <div class="stat-sub">${perf.wins ?? 0}W / ${perf.losses ?? 0}L</div></div>
     <div class="stat"><div class="stat-label">Win rate</div>
       <div class="stat-value">${winRate}</div>
-      <div class="stat-sub">${perf.unreconciled ? `${perf.unreconciled} unreconciled` : 'decided trades'}</div></div>`;
+      <div class="stat-sub">${perf.unreconciled ? `${perf.unreconciled} unreconciled` : 'decided trades'}</div></div>
+    <div class="stat"><div class="stat-label">Settlement</div>
+      <div class="stat-value">${esc(ccy || '—')}</div>
+      <div class="stat-sub">${esc((pf.settlement || '').toLowerCase() || 'unknown')}</div></div>
+    <div class="stat"><div class="stat-label">Fees paid</div>
+      <div class="stat-value">${pf.fees_paid ?? 0}</div>
+      <div class="stat-sub">${esc(ccy)}, closed trades</div></div>`;
 
   const h = rt.health || {};
   const recon = rt.reconciliation;
@@ -196,11 +206,13 @@ function renderOverview() {
 
   const closes = pf.recent_closes || [];
   $('closes-body').innerHTML = closes.length
-    ? `<table><thead><tr><th>Position</th><th>Strategy</th><th>Reason</th><th>Realized</th><th>Closed</th></tr></thead>
+    ? `<table><thead><tr><th>Position</th><th>Strategy</th><th>Reason</th><th>Contracts</th><th>Realized</th><th>Fees</th><th>Closed</th></tr></thead>
        <tbody>${closes.map((c) => `
          <tr><td class="num">${esc(c.position_id)}</td><td>${esc(c.strategy)}</td>
          <td>${esc(c.reason || '—')}</td>
+         <td class="num">${num(c.contracts, 2)}</td>
          <td class="num ${cls(c.realized_pnl)}">${c.realized_pnl === null ? 'unknown' : signed(c.realized_pnl, 6)}</td>
+         <td class="num">${num(c.fees, 6)}</td>
          <td class="num">${esc((c.closed_at || '').slice(0, 19).replace('T', ' '))}</td></tr>`).join('')}
        </tbody></table>`
     : '<div class="muted" style="padding:14px">No closed positions yet.</div>';

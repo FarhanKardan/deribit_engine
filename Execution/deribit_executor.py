@@ -11,13 +11,13 @@ class DeribitAPIException(Exception):
 
 class AuthenticationService:
     """Handles authentication with Deribit API"""
-    
+
     def __init__(self, api_key: str, api_secret: str, base_url: str):
         self.api_key = api_key
         self.api_secret = api_secret
         self.base_url = base_url
         self.logger = logging.getLogger("AuthenticationService")
-    
+
     def authenticate(self, session: requests.Session) -> str:
         """Authenticate and return access token"""
         auth_url = self.base_url + 'public/auth'
@@ -26,26 +26,26 @@ class AuthenticationService:
             'client_id': self.api_key,
             'client_secret': self.api_secret
         }
-        
+
         response = session.get(auth_url, params=params)
         data = response.json()
-        
+
         if 'result' not in data or 'access_token' not in data['result']:
             self.logger.error(f'Authentication failed: {data}')
             raise DeribitAPIException(f'Authentication failed: {data}')
-        
+
         access_token = data["result"]["access_token"]
         session.headers.update({'Authorization': f'Bearer {access_token}'})
         return access_token
 
 class APIClient:
     """Handles API communication with Deribit"""
-    
+
     def __init__(self, base_url: str, session: requests.Session):
         self.base_url = base_url
         self.session = session
         self.logger = logging.getLogger("APIClient")
-    
+
     def make_request(self, method: str, params: Dict[str, Any]) -> Any:
         """Make API request to Deribit"""
         payload = {
@@ -54,36 +54,36 @@ class APIClient:
             'method': method,
             'params': params
         }
-        
+
         try:
             response = self.session.post(self.base_url, json=payload)
             data = response.json()
-            
+
             if 'error' in data:
                 error_msg = f"API error: {data['error']}"
                 self.logger.error(error_msg)
                 raise DeribitAPIException(error_msg)
-                
+
             result = data.get('result')
             if result is None:
                 self.logger.warning("API response has no result field")
             return result
-            
+
         except requests.exceptions.RequestException as e:
             self.logger.error(f"Request failed: {str(e)}")
-            raise DeribitAPIException(f"Request failed: {str(e)}")
+            raise DeribitAPIException(f"Request failed: {str(e)}") from e
         except ValueError as e:
             self.logger.error(f"Failed to parse API response: {str(e)}")
-            raise DeribitAPIException(f"Failed to parse API response: {str(e)}")
+            raise DeribitAPIException(f"Failed to parse API response: {str(e)}") from e
 
 class OrderExecutionService:
     """Handles order execution logic"""
-    
+
     def __init__(self, api_client: APIClient, validator: OrderValidator):
         self.api_client = api_client
         self.validator = validator
         self.logger = logging.getLogger("OrderExecutionService")
-    
+
     def buy_option(self, instrument_name: str, amount: float, order_type: str = "market", price: Optional[float] = None) -> Dict[str, Any]:
         """Place a buy order for an option"""
         try:
@@ -91,22 +91,22 @@ class OrderExecutionService:
                 instrument_name=instrument_name,
                 amount=amount
             )
-            
+
             params = {
                 'instrument_name': validated_params['instrument_name'],
                 'amount': validated_params['amount'],
                 'type': order_type
             }
-            
+
             if order_type == "limit" and price is not None:
                 params['price'] = price
-            
+
             return self.api_client.make_request('private/buy', params)
-            
+
         except Exception as e:
             self.logger.error(f"Error placing buy order: {str(e)}")
-            raise DeribitAPIException(f"Buy order failed: {str(e)}")
-    
+            raise DeribitAPIException(f"Buy order failed: {str(e)}") from e
+
     def sell_option(self, instrument_name: str, amount: float, order_type: str = "market") -> Dict[str, Any]:
         """Place a sell order for an option"""
         try:
@@ -114,35 +114,35 @@ class OrderExecutionService:
                 instrument_name=instrument_name,
                 amount=amount
             )
-            
+
             params = {
                 'instrument_name': validated_params['instrument_name'],
                 'amount': validated_params['amount'],
                 'type': order_type
             }
-            
+
             return self.api_client.make_request('private/sell', params)
-            
+
         except Exception as e:
             self.logger.error(f"Error placing sell order: {str(e)}")
-            raise DeribitAPIException(f"Sell order failed: {str(e)}")
-    
+            raise DeribitAPIException(f"Sell order failed: {str(e)}") from e
+
     def cancel_order(self, order_id: str) -> Dict[str, Any]:
         """Cancel a specific order"""
         params = {'order_id': order_id}
         return self.api_client.make_request('private/cancel', params)
-    
+
     def cancel_all_orders(self) -> Dict[str, Any]:
         """Cancel all open orders"""
         return self.api_client.make_request('private/cancel_all_by_instrument', {})
-    
+
     def get_open_orders(self, instrument_name: Optional[str] = None) -> List[Dict[str, Any]]:
         """Get open orders"""
         params = {}
         if instrument_name:
             params['instrument_name'] = instrument_name
         return self.api_client.make_request('private/get_open_orders_by_instrument', params)
-    
+
     def get_order_status(self, order_id: str) -> Dict[str, Any]:
         """Get status of a specific order"""
         params = {'order_id': order_id}
@@ -159,7 +159,7 @@ class OrderExecutionService:
 
 class OptionsExecutionModule:
     """Main execution module that orchestrates authentication and order execution"""
-    
+
     def __init__(self, api_key: Optional[str] = None, api_secret: Optional[str] = None,
                  testnet: Optional[bool] = None):
         """Credentials come from config_manager/config.yaml by default. They can
@@ -177,35 +177,35 @@ class OptionsExecutionModule:
         self.base_url = 'https://test.deribit.com/api/v2/' if api_config['testnet'] else 'https://www.deribit.com/api/v2/'
         self.session = requests.Session()
         self.session.headers.update({'Content-Type': 'application/json'})
-        
+
         setup_logging()
         self.logger = logging.getLogger("deribit_executor")
-        
+
         # Initialize services
         self.auth_service = AuthenticationService(api_config['api_key'], api_config['api_secret'], self.base_url)
         self.api_client = APIClient(self.base_url, self.session)
         self.validator = OrderValidator(testnet=bool(api_config['testnet']))
         self.execution_service = OrderExecutionService(self.api_client, self.validator)
-        
+
         # Authenticate
         self.auth_service.authenticate(self.session)
-    
+
     # Delegate all execution methods to the execution service
     def buy_option(self, instrument_name: str, amount: float, order_type: str = "market", price: Optional[float] = None) -> Dict[str, Any]:
         return self.execution_service.buy_option(instrument_name, amount, order_type, price)
-    
+
     def sell_option(self, instrument_name: str, amount: float, order_type: str = "market") -> Dict[str, Any]:
         return self.execution_service.sell_option(instrument_name, amount, order_type)
-    
+
     def cancel_order(self, order_id: str) -> Dict[str, Any]:
         return self.execution_service.cancel_order(order_id)
-    
+
     def cancel_all_orders(self) -> Dict[str, Any]:
         return self.execution_service.cancel_all_orders()
-    
+
     def get_open_orders(self, instrument_name: Optional[str] = None) -> List[Dict[str, Any]]:
         return self.execution_service.get_open_orders(instrument_name)
-    
+
     def get_order_status(self, order_id: str) -> Dict[str, Any]:
         return self.execution_service.get_order_status(order_id)
 
