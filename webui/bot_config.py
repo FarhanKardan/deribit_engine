@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from Data_Feeder.subscription_filter import SubscriptionFilter
 from engine.execution_gateway import ExecutionMode
 from engine.risk import RiskLimits
 from engine.scanner import FilterRule
@@ -65,6 +66,16 @@ class BotConfig:
     max_spread_pct: Optional[float] = 0.5
     max_strikes_per_side: int = 10
     candidates_per_cycle: int = 3
+
+    # streaming - which instruments are worth a websocket subscription at all.
+    # Deliberately wider than the scan window: if the stream became the binding
+    # constraint it would silently change which opportunities exist. See
+    # Data_Feeder/subscription_filter.py. Measured on the live BTC book, the
+    # 10-strikes-per-side scan reaches 33% from spot, so 0.35 is the tightest
+    # safe band - DTE is the lever that actually cuts volume.
+    stream_strike_pct: float = 0.35
+    stream_keep_pct: float = 0.45
+    stream_max_dte: int = 400
 
     # risk
     max_positions: int = 5
@@ -160,6 +171,12 @@ class BotConfig:
                 min_lend_apy=self.min_lend_apy,
                 max_borrow_apy=self.max_borrow_apy,
             ),
+            subscription_filter=SubscriptionFilter(
+                strike_range_pct=self.stream_strike_pct or None,
+                keep_range_pct=self.stream_keep_pct or None,
+                min_dte=0,
+                max_dte=self.stream_max_dte or None,
+            ),
             filters=(FilterRule("margin_estimate", "lte", self.max_position_margin),),
             candidates_per_cycle=self.candidates_per_cycle,
             take_profit_pct=self.take_profit_pct,
@@ -203,6 +220,9 @@ FIELD_SPECS: List[Dict[str, Any]] = [
     {"key": "min_volume", "label": "Min leg size", "type": "number", "step": 0.1, "group": "Scanning"},
     {"key": "max_spread_pct", "label": "Max spread (frac of mid)", "type": "number", "step": 0.05, "group": "Scanning"},
     {"key": "max_strikes_per_side", "label": "Max strikes per side", "type": "number", "step": 1, "group": "Scanning"},
+    {"key": "stream_strike_pct", "label": "Stream strike band (± of spot)", "type": "number", "step": 0.05, "group": "Streaming"},
+    {"key": "stream_keep_pct", "label": "Stream keep band (± of spot)", "type": "number", "step": 0.05, "group": "Streaming"},
+    {"key": "stream_max_dte", "label": "Stream max DTE (days, 0 = no limit)", "type": "number", "step": 1, "group": "Streaming"},
     {"key": "candidates_per_cycle", "label": "Candidates per cycle", "type": "number", "step": 1, "group": "Scanning"},
 
     {"key": "max_positions", "label": "Max positions", "type": "number", "step": 1, "group": "Risk"},
