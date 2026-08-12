@@ -202,3 +202,68 @@ def test_build_option_chain_empty_state_returns_empty_chain():
     chain = build_option_chain("BTC", {})
     assert chain.expiries == []
     assert chain.underlying_price is None
+
+
+# --- top-of-book ------------------------------------------------------------
+# The book used to be built bid-only and stored the raw coin premium in the
+# schema's Optional[int] price field, so a 0.0026 BTC bid rounded to 0 and the
+# ask side was never populated at all.
+
+def _one_book(bid=0.0026, ask=0.003, bid_amt=2.3, ask_amt=6.7, underlying=65000.0):
+    state = {}
+    meta = InstrumentMeta("BTC-1JAN26-60000-C", "BTC", 60000.0, "call", "20260101")
+    _feed(state, meta, {
+        "best_bid_price": bid, "best_ask_price": ask,
+        "best_bid_amount": bid_amt, "best_ask_amount": ask_amt,
+        "underlying_price": underlying, "timestamp": 1234,
+    })
+    return build_option_chain("BTC", state).expiries[0].strikes[0].call_orderbook
+
+
+def test_top_of_book_populates_both_sides():
+    level = _one_book().levels[0]
+    assert level.rank == 1
+    assert level.bid_price_coin == 0.0026
+    assert level.ask_price_coin == 0.003
+    assert level.ask_price is not None and level.ask_quantity is not None
+
+
+def test_top_of_book_price_is_usd_not_rounded_coin():
+    """0.0026 BTC * 65000 = 169 USD - it must not round to 0 as an int."""
+    level = _one_book().levels[0]
+    assert level.bid_price == 169
+    assert level.ask_price == 195
+
+
+def test_top_of_book_matches_strike_level_fields():
+    state = {}
+    meta = InstrumentMeta("BTC-1JAN26-60000-C", "BTC", 60000.0, "call", "20260101")
+    _feed(state, meta, {
+        "best_bid_price": 0.0026, "best_ask_price": 0.003,
+        "best_bid_amount": 2.3, "best_ask_amount": 6.7,
+        "underlying_price": 65000.0, "timestamp": 1234,
+    })
+    strike = build_option_chain("BTC", state).expiries[0].strikes[0]
+    level = strike.call_orderbook.levels[0]
+    assert (level.bid_price_coin, level.ask_price_coin) == (strike.calls_bid_coin, strike.calls_ask_coin)
+    assert (level.bid_price, level.ask_price) == (strike.calls_bid, strike.calls_ask)
+
+
+def test_top_of_book_preserves_fractional_amounts():
+    level = _one_book().levels[0]
+    assert level.bid_amount == 2.3 and level.ask_amount == 6.7
+    assert level.bid_quantity == 2 and level.ask_quantity == 7  # generic ints stay rounded
+
+
+def test_top_of_book_is_none_when_no_quotes_at_all():
+    state = {}
+    meta = InstrumentMeta("BTC-1JAN26-60000-C", "BTC", 60000.0, "call", "20260101")
+    _feed(state, meta, {"underlying_price": 65000.0})
+    assert build_option_chain("BTC", state).expiries[0].strikes[0].call_orderbook is None
+
+
+def test_top_of_book_survives_one_sided_quote():
+    book = _one_book(ask=None, ask_amt=None)
+    level = book.levels[0]
+    assert level.bid_price_coin == 0.0026
+    assert level.ask_price_coin is None and level.ask_price is None

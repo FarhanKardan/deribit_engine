@@ -23,8 +23,9 @@ from Data_Feeder.deribit_chain_models import (
     DeribitOptionChainExtended,
     DeribitOptionExpiryExtended,
     DeribitOptionStrikeExtended,
+    DeribitOrderbookExtended,
+    DeribitOrderbookLevelExtended,
 )
-from solon_strategy.generic_reader import OrderbookGeneric, OrderbookLevelGeneric
 
 
 def _as_int(v: Any) -> Optional[int]:
@@ -74,20 +75,38 @@ def parse_instrument_name(instrument_name: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _single_level_orderbook(
-    price: Optional[float], amount: Optional[float], is_bid: bool, ts_ms: Optional[int]
-) -> Optional[OrderbookGeneric]:
-    if price is None:
+def _top_of_book(side: Dict[str, Any]) -> Optional[DeribitOrderbookExtended]:
+    """Top-of-book (rank 1) for one option, both sides on a single depth row.
+
+    `bid_price`/`ask_price` are the shared schema's Optional[int], so they get
+    the USD-equivalent price already computed for the strike-level fields -
+    passing the raw coin premium through int() would round 0.0026 BTC to 0.
+    Coin prices and fractional contract amounts are preserved alongside on the
+    Deribit-extended fields.
+    """
+    bid_coin = side.get("bid_coin")
+    ask_coin = side.get("ask_coin")
+    if bid_coin is None and ask_coin is None:
         return None
-    level = OrderbookLevelGeneric(
+
+    bid_amount = side.get("best_bid_amount")
+    ask_amount = side.get("best_ask_amount")
+    level = DeribitOrderbookLevelExtended(
         rank=1,
-        bid_price=_as_int(price) if is_bid else None,
-        bid_quantity=_as_int(amount) if is_bid else None,
-        ask_price=None if is_bid else _as_int(price),
-        ask_quantity=None if is_bid else _as_int(amount),
+        ins_code=side.get("ins_code"),
+        title=side.get("contract_name"),
+        bid_price=side.get("bid_usd"),
+        bid_quantity=_as_int(bid_amount),
+        ask_price=side.get("ask_usd"),
+        ask_quantity=_as_int(ask_amount),
+        bid_price_coin=bid_coin,
+        ask_price_coin=ask_coin,
+        bid_amount=bid_amount,
+        ask_amount=ask_amount,
     )
-    return OrderbookGeneric(
-        last_fetched_timestamp=ts_ms,
+    return DeribitOrderbookExtended(
+        last_fetched_timestamp=side.get("timestamp_ms"),
+        last_changed_timestamp=side.get("timestamp_ms"),
         levels=[level],
     )
 
@@ -135,6 +154,7 @@ def _map_side(side: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     meta: InstrumentMeta = side["meta"]
     ticker: Dict[str, Any] = side["ticker"]
     underlying_price = _as_float(ticker.get("underlying_price"))
+    index_price = _as_float(ticker.get("index_price"))
     greeks = ticker.get("greeks") or {}
     ts_ms = ticker.get("timestamp")
 
@@ -167,6 +187,7 @@ def _map_side(side: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "theta": _as_float(greeks.get("theta")),
         "rho": _as_float(greeks.get("rho")),
         "underlying_price": underlying_price,
+        "index_price": index_price,
         "timestamp_ms": ts_ms,
         "best_bid_amount": _as_float(ticker.get("best_bid_amount")),
         "best_ask_amount": _as_float(ticker.get("best_ask_amount")),
@@ -180,6 +201,7 @@ def build_option_chain(
     """Assemble the current in-memory strike_state into a DeribitOptionChainExtended snapshot."""
     expiries: List[DeribitOptionExpiryExtended] = []
     latest_underlying_price: Optional[float] = None
+    latest_index_price: Optional[float] = None
     latest_ts: Optional[int] = None
 
     for expiry_key in sorted(strike_state.keys()):
@@ -193,15 +215,13 @@ def build_option_chain(
             for side_data in (call, put):
                 if side_data.get("underlying_price") is not None:
                     latest_underlying_price = side_data["underlying_price"]
+                if side_data.get("index_price") is not None:
+                    latest_index_price = side_data["index_price"]
                 if side_data.get("timestamp_ms") is not None:
                     latest_ts = side_data["timestamp_ms"]
 
-            call_ob = _single_level_orderbook(
-                call.get("bid_coin"), call.get("best_bid_amount"), True, call.get("timestamp_ms")
-            ) if call else None
-            put_ob = _single_level_orderbook(
-                put.get("bid_coin"), put.get("best_bid_amount"), True, put.get("timestamp_ms")
-            ) if put else None
+            call_ob = _top_of_book(call) if call else None
+            put_ob = _top_of_book(put) if put else None
 
             strikes.append(
                 DeribitOptionStrikeExtended(
@@ -251,12 +271,22 @@ def build_option_chain(
                 )
             )
 
-        expiries.append(DeribitOptionExpiryExtended(expiry_yyyymmdd=expiry_key, strikes=strikes))
+        # The forward for THIS expiry - every strike in the bucket shares it,
+        # so the first one that has it is the expiry's forward.
+        expiry_forward = next(
+            (st.underlying_price for st in strikes if st.underlying_price is not None), None
+        )
+        expiries.append(
+            DeribitOptionExpiryExtended(
+                expiry_yyyymmdd=expiry_key, strikes=strikes, forward_price=expiry_forward
+            )
+        )
 
     return DeribitOptionChainExtended(
         symbol=currency,
         currency=currency,
         expiries=expiries,
         underlying_price=latest_underlying_price,
+        index_price=latest_index_price,
         last_update_timestamp_ms=latest_ts,
     )

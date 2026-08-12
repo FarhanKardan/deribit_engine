@@ -24,12 +24,6 @@ from typing import AsyncIterator, Dict, Iterable, Optional, Set
 if __name__ == "__main__":
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-_STRATEGY_FRAMEWORK_PATH = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "solon_stratgey_framework")
-)
-if _STRATEGY_FRAMEWORK_PATH not in sys.path and os.path.isdir(_STRATEGY_FRAMEWORK_PATH):
-    sys.path.append(_STRATEGY_FRAMEWORK_PATH)
-
 # Always import siblings by their package path. Importing them bare (which
 # works because this directory ends up on sys.path) loads the *same file*
 # a second time under a different module name, giving two distinct copies of
@@ -42,6 +36,7 @@ from Data_Feeder.deribit_ws_client import DeribitWebSocketClient
 from Data_Feeder.deribit_chain_mapper import build_instrument_index, apply_ticker_update, build_option_chain
 from Data_Feeder.deribit_chain_models import DeribitOptionChainExtended
 from Data_Feeder.subscription_filter import SubscriptionFilter
+from engine.settlement import market_for
 
 TICKER_INTERVAL = "100ms"  # Deribit-recommended default for public tickers ("raw" is unthrottled)
 
@@ -59,14 +54,26 @@ class DeribitRealtimeOptionChainFeeder:
         subscription_filter: Optional[SubscriptionFilter] = None,
         resubscribe_interval_sec: float = 60.0,
     ):
-        self.currency = currency.upper()
+        self.market = market_for(currency) if isinstance(currency, str) else currency
+        self.currency = self.market.name
+        # Which currency bucket Deribit files these instruments under. Inverse
+        # options are grouped by their coin (BTC); linear ones are all grouped
+        # under the settlement stablecoin, so asking for USDC returns all 2624
+        # of them across seven underlyings - hence the prefix filter below.
+        self._rest_currency = (
+            self.market.base if self.market.is_inverse else self.market.settlement_currency
+        )
         self.publish_interval_sec = publish_interval_sec
         self.instrument_refresh_sec = instrument_refresh_sec
         self.subscription_filter = subscription_filter or SubscriptionFilter.unfiltered()
         self.resubscribe_interval_sec = resubscribe_interval_sec
 
         self.logger = get_logger("DeribitRealtimeFeeder")
-        self._rest_client = DeribitAPIClient(currency=self.currency)
+        self._rest_client = DeribitAPIClient(
+            currency=self._rest_currency,
+            # Always the underlying's index, never the settlement currency's.
+            index_name=f"{self.market.base.lower()}_usd",
+        )
         self._ws_client = DeribitWebSocketClient(testnet=testnet)
         self._ws_client.set_notification_handler(self._on_notification)
         self._ws_client.set_on_reconnect(self._resubscribe_all)
@@ -176,11 +183,22 @@ class DeribitRealtimeOptionChainFeeder:
         # websocket frames read, no heartbeat answered, and a backlog of
         # ticker updates to dig out of afterwards. Off to a thread it goes.
         raw = await asyncio.to_thread(self._rest_client.get_instruments)
-        index = build_instrument_index(raw or [])
+        index = build_instrument_index(self._only_this_market(raw or []))
         async with self._state_lock:
             self._instrument_index = index
             self._prune_stale_expiries(index)
         self.logger.info(f"Loaded {len(index)} active {self.currency} option instruments")
+
+    def _only_this_market(self, rows: list) -> list:
+        """Keep just this market's instruments.
+
+        A no-op for inverse markets, where the REST currency already selects
+        exactly one book. It matters for linear ones: `currency=USDC` returns
+        every USDC-settled option Deribit lists - BTC, ETH, SOL, XRP, AVAX,
+        HYPE, TRX - and subscribing to all of them would quietly build a chain
+        mixing seven different underlyings under one spot price."""
+        prefix = self.market.instrument_prefix + "-"
+        return [r for r in rows if str(r.get("instrument_name", "")).startswith(prefix)]
 
     def _prune_stale_expiries(self, fresh_index: Dict[str, object]) -> None:
         """REST get_instruments() only returns non-expired instruments, so

@@ -147,6 +147,50 @@ a deliberate operator action:
 python3 run_engine.py --reset-risk-halt
 ```
 
+### Markets and settlement
+
+Deribit runs two option books with genuinely different mathematics, and the
+engine now trades both:
+
+| `market` | Quoted / settled in | Call payoff per contract |
+| --- | --- | --- |
+| `BTC`, `ETH` | the coin (inverse) | `max(S-K,0) / S` |
+| `BTC_USDC`, `ETH_USDC` | USDC (linear) | `max(S-K,0)` |
+
+That `/S` is not a detail. A short put's loss is unbounded in coin terms under
+inverse settlement and capped at the strike under linear; a long call's profit
+is capped at one coin under inverse and unbounded under linear. `engine/payoff.py`
+computes both exactly rather than assuming either.
+
+**There are no USDT options on Deribit** - checked against the live API,
+`currency=USDT, kind=option` returns nothing while USDC returns 2624. Asking
+for `BTC_USDT` raises and points at `BTC_USDC` rather than quietly trading a
+market you did not pick.
+
+### Fees
+
+Every opportunity is costed. Deribit charges 0.03% of the underlying per option
+contract, capped at 12.5% of the option's own price, and the engine books the
+round trip up front and nets it out of realized P&L. This is not a rounding
+correction: on a typical far-OTM short put the commission is a quarter of the
+maximum profit, and on the rate structures below it is the difference between a
+real trade and a guaranteed loss.
+
+### Rate structures: box spreads
+
+`long_box` and `short_box` are not directional trades. A box pays a fixed
+number of *dollars* at expiry under both settlement regimes, which makes it a
+zero-coupon bond: a long box lends USD, a short box borrows it. So they are
+filtered on the interest rate they imply (`--min-lend-apy` / `--max-borrow-apy`),
+never on profit.
+
+The distinction is worth the extra machinery. Scanning the live BTC 25DEC26
+chain, "does the payoff exceed the debit?" flags 362 boxes as profitable and
+210 survive fees - while the implied-rate view shows the best of them yielding
+2.4% APY and none above 15%. Every one of those 210 was money having time
+value, and trading them would have paid eight legs of commission for the
+privilege of lending at below-market rates.
+
 **The local book is checked against Deribit's.** `positions.json` is the
 engine's entire notion of what it holds, and it can drift from reality in
 ordinary ways: the process dies between placing an order and recording the
@@ -416,6 +460,17 @@ git rm --cached config_manager/config.yaml
 The control panel keeps its own credential store (`state/credentials.json`,
 mode `0600`, never returned by any endpoint) — that's the better place for
 keys if you're using the UI.
+
+## Deploying to a server
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full runbook - sizing
+measured against a live feed, a one-command installer, systemd unit, log
+rotation, and how to reach the panel safely over an SSH tunnel.
+
+```bash
+sudo git clone https://github.com/FarhanKardan/deribit_engine.git /opt/deribit-engine
+sudo /opt/deribit-engine/deploy/install.sh
+```
 
 ## Docker
 
