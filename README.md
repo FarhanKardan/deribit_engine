@@ -57,15 +57,11 @@ tests/engine/                   270+ tests, no live network required
 ```
 
 The data model (`DeribitOptionChainExtended` and friends in
-`Data_Feeder/deribit_chain_models.py`) extends the reader-agnostic
-`OptionChainGeneric` schema from the wider Solon ecosystem
-(`solon_stratgey_framework/solon_strategy/generic_reader.py`), so a chain snapshot
-here is structurally the same shape used elsewhere in that ecosystem - just
-carrying Deribit-native extras (coin-denominated bid/ask, mark IV, greeks) that a
-Rial-settled reader has no fields for. The strategy layer (`engine/strategy_base.py`,
-`engine/scanner.py`) mirrors that ecosystem's `Strategy` protocol and
-`Opportunity`/`ExecutionLeg` schema, but is otherwise self-contained - nothing here
-imports the other Solon repos.
+`Data_Feeder/deribit_chain_models.py`) extends a reader-agnostic
+`OptionChainGeneric` schema with Deribit-native fields (coin-denominated bid/ask,
+mark IV, greeks). The strategy layer (`engine/strategy_base.py`,
+`engine/scanner.py`) is built around a small `Strategy` protocol and an
+`Opportunity`/`ExecutionLeg` schema.
 
 ## Why the payoff math is its own thing
 
